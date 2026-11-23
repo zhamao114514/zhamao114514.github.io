@@ -3,13 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <meta name="description" content="把多个 PDF 文件按顺序合并成一个文件，支持拖拽排序，纯本地处理不上传">
   <title>PDF 合并 - 沫友乾的个人站</title>
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') {
+        t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='5' width='20' height='14' rx='3' fill='%2308080a' stroke='%233ddc84' stroke-width='1.6'/%3E%3Ctext x='6' y='16.5' font-family='Arial' font-size='8' font-weight='700' fill='%233ddc84'%3EPDF%3C/text%3E%3C/svg%3E">
   <style>
     /* ── 设计令牌（与首页 / 工具箱同一套）──────────────────── */
     :root {
+      color-scheme: dark;
       --bg:            #08080a;
       --surface:       rgba(255, 255, 255, 0.022);
       --surface-hover: rgba(255, 255, 255, 0.045);
@@ -23,6 +34,23 @@
       --warn:          #e0b64c;
       --danger:        #e0685a;
       --ease:          cubic-bezier(.22, .8, .24, 1);
+    }
+
+    /* ── 浅色主题令牌（与首页 / 工具箱同一套）──────────────── */
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg:            #f6f6f7;
+      --surface:       rgba(0, 0, 0, 0.025);
+      --surface-hover: rgba(0, 0, 0, 0.05);
+      --fill:          rgba(0, 0, 0, 0.055);
+      --line:          rgba(0, 0, 0, 0.09);
+      --line-strong:   rgba(0, 0, 0, 0.2);
+      --text:          #1a1a1e;
+      --muted:         #55555e;
+      --faint:         #6f6f78;
+      --live:          #149a58;
+      --warn:          #9a6b00;
+      --danger:        #c0392b;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
@@ -54,6 +82,12 @@
         radial-gradient(38rem 22rem at 88% 4%,  rgba(120, 140, 190, .05), transparent 60%);
     }
 
+    :root[data-theme="light"] body::before {
+      background:
+        radial-gradient(60rem 32rem at 50% -12%, rgba(120, 140, 190, .13), transparent 62%),
+        radial-gradient(38rem 22rem at 88% 4%,  rgba(100, 120, 170, .07), transparent 60%);
+    }
+
     body::after {
       content: "";
       position: fixed;
@@ -65,6 +99,7 @@
     }
 
     ::selection { background: rgba(255, 255, 255, .16); }
+    :root[data-theme="light"] ::selection { background: rgba(0, 0, 0, .12); }
 
     a { color: inherit; text-decoration: none; }
 
@@ -144,6 +179,28 @@
     .nav-links a:hover::after { transform: scaleX(1); }
     .nav-links a.active { color: var(--text); }
     .nav-links a.active::after { transform: scaleX(1); }
+
+    .nav-right { display: flex; align-items: center; gap: 22px; }
+
+    .theme-toggle {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: color .25s var(--ease), border-color .25s var(--ease);
+    }
+
+    .theme-toggle:hover { color: var(--text); border-color: var(--line-strong); }
+    .theme-toggle svg { width: 16px; height: 16px; }
+    .theme-toggle .ico-moon { display: none; }
+    :root[data-theme="light"] .theme-toggle .ico-sun { display: none; }
+    :root[data-theme="light"] .theme-toggle .ico-moon { display: block; }
 
     /* ── 页头 ──────────────────────────────────────────────── */
     .page-head { margin-bottom: 24px; }
@@ -502,6 +559,17 @@
       color: var(--faint);
     }
 
+    /* ── 浅色主题：硬编码 UI 色覆盖 ────────────────────────── */
+    :root[data-theme="light"] .pick-btn:hover { background: rgba(0, 0, 0, .08); border-color: rgba(0, 0, 0, .3); }
+    :root[data-theme="light"] .pick-btn.dragging { background: rgba(20, 154, 88, .08); }
+    :root[data-theme="light"] .file-item:hover { background: rgba(0, 0, 0, .06); }
+    :root[data-theme="light"] .file-item.drag-over { background: rgba(20, 154, 88, .07); }
+    :root[data-theme="light"] .file-item .fstate.ok { border-color: rgba(20, 154, 88, .4); }
+    :root[data-theme="light"] .file-item .fstate.err { border-color: rgba(154, 107, 0, .4); }
+    :root[data-theme="light"] .run-btn:hover,
+    :root[data-theme="light"] .save-btn:hover { background: rgba(0, 0, 0, .08); }
+    :root[data-theme="light"] .toast { background: #ececef; }
+
     /* ── 入场动画 ──────────────────────────────────────────── */
     .rise {
       opacity: 0;
@@ -542,10 +610,23 @@
         <span class="slash">/</span>
         <span class="mark-sub">PDF 合并</span>
       </div>
-      <nav class="nav-links">
-        <a href="../../index.html">首页</a>
-        <a class="back-link" href="../index.html">← 返回工具箱</a>
-      </nav>
+      <div class="nav-right">
+        <nav class="nav-links">
+          <a href="../../index.html">首页</a>
+          <a class="back-link" href="../index.html">← 返回工具箱</a>
+        </nav>
+        <button class="theme-toggle" id="theme-toggle" aria-label="切换明暗主题" title="切换明暗主题">
+          <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
     </header>
 
     <section class="page-head rise d1">
@@ -1029,6 +1110,21 @@
       if (list.length) addFiles(list);
     });
   })();
+  </script>
+  <script>
+    document.getElementById('theme-toggle').addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('theme', next); } catch (e) {}
+    });
+
+    matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+      let saved = null;
+      try { saved = localStorage.getItem('theme'); } catch (err) {}
+      if (saved !== 'light' && saved !== 'dark') {
+        document.documentElement.setAttribute('data-theme', e.matches ? 'light' : 'dark');
+      }
+    });
   </script>
 </body>
 </html>

@@ -3,15 +3,41 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <title>番茄钟 - 工具箱</title>
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') {
+        t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
   <style>
     /* ── 设计令牌（与首页 / 工具箱一致）────────────────────── */
     :root {
+      color-scheme: dark;
       --bg:#08080a; --surface:rgba(255,255,255,.022); --surface-hover:rgba(255,255,255,.045);
       --fill:rgba(255,255,255,.05); --line:rgba(255,255,255,.075); --line-strong:rgba(255,255,255,.17);
       --text:#f0f0f2; --muted:#8a8a93; --faint:#5a5a63; --live:#3ddc84;
       --ease:cubic-bezier(.22,.8,.24,1);
+    }
+
+    /* ── 浅色主题令牌（与首页 / 工具箱一致）────────────────── */
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg:            #f6f6f7;
+      --surface:       rgba(0, 0, 0, 0.025);
+      --surface-hover: rgba(0, 0, 0, 0.05);
+      --fill:          rgba(0, 0, 0, 0.055);
+      --line:          rgba(0, 0, 0, 0.09);
+      --line-strong:   rgba(0, 0, 0, 0.2);
+      --text:          #1a1a1e;
+      --muted:         #55555e;
+      --faint:         #6f6f78;
+      --live:          #149a58;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
@@ -44,6 +70,12 @@
         radial-gradient(38rem 22rem at 88% 4%,  rgba(120, 140, 190, .05), transparent 60%);
     }
 
+    :root[data-theme="light"] body::before {
+      background:
+        radial-gradient(60rem 32rem at 50% -12%, rgba(120, 140, 190, .13), transparent 62%),
+        radial-gradient(38rem 22rem at 88% 4%,  rgba(100, 120, 170, .07), transparent 60%);
+    }
+
     /* 细腻噪点 */
     body::after {
       content: "";
@@ -56,6 +88,7 @@
     }
 
     ::selection { background: rgba(255, 255, 255, .16); }
+    :root[data-theme="light"] ::selection { background: rgba(0, 0, 0, .12); }
 
     a { color: inherit; text-decoration: none; }
 
@@ -112,6 +145,13 @@
     .toast.work { border-left: 2px solid rgba(255, 255, 255, .34); }
     .toast.break { border-left: 2px solid rgba(255, 255, 255, .20); }
     .toast.long { border-left: 2px solid rgba(255, 255, 255, .12); }
+    :root[data-theme="light"] .toast {
+      background: rgba(248, 248, 250, .92);
+      box-shadow: 0 18px 48px -22px rgba(0, 0, 0, .25);
+    }
+    :root[data-theme="light"] .toast.work { border-left-color: rgba(0, 0, 0, .34); }
+    :root[data-theme="light"] .toast.break { border-left-color: rgba(0, 0, 0, .20); }
+    :root[data-theme="light"] .toast.long { border-left-color: rgba(0, 0, 0, .12); }
 
     /* ── 顶栏 ──────────────────────────────────────────────── */
     .topbar {
@@ -150,6 +190,28 @@
     .nav-links a:hover::after { transform: scaleX(1); }
     .nav-links a.active { color: var(--text); }
     .nav-links a.active::after { transform: scaleX(1); }
+
+    .nav-right { display: flex; align-items: center; gap: 22px; }
+
+    .theme-toggle {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: color .25s var(--ease), border-color .25s var(--ease);
+    }
+
+    .theme-toggle:hover { color: var(--text); border-color: var(--line-strong); }
+    .theme-toggle svg { width: 16px; height: 16px; }
+    .theme-toggle .ico-moon { display: none; }
+    :root[data-theme="light"] .theme-toggle .ico-sun { display: none; }
+    :root[data-theme="light"] .theme-toggle .ico-moon { display: block; }
 
     /* ── 模式标签 ──────────────────────────────────────────── */
     .mode-tabs {
@@ -195,6 +257,11 @@
     .circle-fg.work { stroke: rgba(255,255,255,.85); }
     .circle-fg.break { stroke: rgba(255,255,255,.50); }
     .circle-fg.long { stroke: rgba(255,255,255,.34); }
+    :root[data-theme="light"] .circle-bg { stroke: rgba(0,0,0,.08); }
+    :root[data-theme="light"] .circle-fg { stroke: rgba(0,0,0,.85); }
+    :root[data-theme="light"] .circle-fg.work { stroke: rgba(0,0,0,.85); }
+    :root[data-theme="light"] .circle-fg.break { stroke: rgba(0,0,0,.50); }
+    :root[data-theme="light"] .circle-fg.long { stroke: rgba(0,0,0,.34); }
     .time-display {
       position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
       font-size: clamp(2.5rem, 8vw, 4rem); font-weight: 300; line-height: 1;
@@ -216,14 +283,17 @@
                   color .3s var(--ease), transform .1s var(--ease);
     }
     .btn:hover { background: rgba(255, 255, 255, .09); }
+    :root[data-theme="light"] .btn:hover { background: rgba(0, 0, 0, .09); }
     .btn:active { transform: scale(.97); }
     .btn-primary {
       background: var(--fill); border: 1px solid var(--line-strong);
       color: var(--text); font-weight: 500;
     }
     .btn-primary.work { border-color: rgba(255, 255, 255, .26); }
-    .btn-primary.break { border-color: rgba(255, 255, 255, .17); }
+    .btn-primary.break { border-color: var(--line-strong); }
     .btn-primary.long { border-color: rgba(255, 255, 255, .12); }
+    :root[data-theme="light"] .btn-primary.work { border-color: rgba(0, 0, 0, .26); }
+    :root[data-theme="light"] .btn-primary.long { border-color: rgba(0, 0, 0, .12); }
     .btn-secondary {
       background: transparent; border: 1px solid var(--line); color: var(--muted);
     }
@@ -298,6 +368,8 @@
     input::placeholder { color: var(--faint); }
     select { color-scheme: dark; }
     select option { background: #121216; color: var(--text); }
+    :root[data-theme="light"] select { color-scheme: light; }
+    :root[data-theme="light"] select option { background: #ececef; }
 
     /* ── 开关 ──────────────────────────────────────────────── */
     .switch {
@@ -316,6 +388,9 @@
     }
     .switch input:checked + .slider {
       background: rgba(255, 255, 255, .13); border-color: var(--line-strong);
+    }
+    :root[data-theme="light"] .switch input:checked + .slider {
+      background: rgba(0, 0, 0, .13);
     }
     .switch input:checked + .slider:before {
       transform: translateX(20px); background: var(--text);
@@ -376,10 +451,23 @@
         <span class="slash">/</span>
         <span class="mark-sub">番茄钟</span>
       </div>
-      <nav class="nav-links">
-        <a href="../../index.html">首页</a>
-        <a href="../index.html">← 返回工具箱</a>
-      </nav>
+      <div class="nav-right">
+        <nav class="nav-links">
+          <a href="../../index.html">首页</a>
+          <a href="../index.html">← 返回工具箱</a>
+        </nav>
+        <button class="theme-toggle" id="theme-toggle" aria-label="切换明暗主题" title="切换明暗主题">
+          <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
     </header>
 
     <div class="mode-tabs rise d1">
@@ -644,6 +732,22 @@
     setInterval(updateClock, 1000);
     updateSessionCount();
     updateDisplay();
+  </script>
+
+  <script>
+    document.getElementById('theme-toggle').addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('theme', next); } catch (e) {}
+    });
+
+    matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+      let saved = null;
+      try { saved = localStorage.getItem('theme'); } catch (err) {}
+      if (saved !== 'light' && saved !== 'dark') {
+        document.documentElement.setAttribute('data-theme', e.matches ? 'light' : 'dark');
+      }
+    });
   </script>
 </body>
 </html>

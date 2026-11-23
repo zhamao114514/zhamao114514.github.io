@@ -3,13 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <meta name="description" content="把视频截取一段转成 GIF 动图，支持画面裁剪、循环次数、倍速、宽度、帧率与颜色数设置，纯本地处理不上传">
   <title>视频转 GIF - 沫友乾的个人站</title>
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') {
+        t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='5' width='20' height='14' rx='3' fill='%2308080a' stroke='%233ddc84' stroke-width='1.6'/%3E%3Ctext x='6' y='16.5' font-family='Arial' font-size='8' font-weight='700' fill='%233ddc84'%3EGIF%3C/text%3E%3C/svg%3E">
   <style>
     /* ── 设计令牌（与首页 / 工具箱同一套）──────────────────── */
     :root {
+      color-scheme: dark;
       --bg:            #08080a;
       --surface:       rgba(255, 255, 255, 0.022);
       --surface-hover: rgba(255, 255, 255, 0.045);
@@ -22,6 +33,22 @@
       --live:          #3ddc84;
       --warn:          #e0b64c;
       --ease:          cubic-bezier(.22, .8, .24, 1);
+    }
+
+    /* ── 浅色主题令牌（与首页 / 工具箱同一套）──────────────── */
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg:            #f6f6f7;
+      --surface:       rgba(0, 0, 0, 0.025);
+      --surface-hover: rgba(0, 0, 0, 0.05);
+      --fill:          rgba(0, 0, 0, 0.055);
+      --line:          rgba(0, 0, 0, 0.09);
+      --line-strong:   rgba(0, 0, 0, 0.2);
+      --text:          #1a1a1e;
+      --muted:         #55555e;
+      --faint:         #6f6f78;
+      --live:          #149a58;
+      --warn:          #9a6b00;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
@@ -53,6 +80,12 @@
         radial-gradient(38rem 22rem at 88% 4%,  rgba(120, 140, 190, .05), transparent 60%);
     }
 
+    :root[data-theme="light"] body::before {
+      background:
+        radial-gradient(60rem 32rem at 50% -12%, rgba(120, 140, 190, .13), transparent 62%),
+        radial-gradient(38rem 22rem at 88% 4%,  rgba(100, 120, 170, .07), transparent 60%);
+    }
+
     body::after {
       content: "";
       position: fixed;
@@ -64,6 +97,7 @@
     }
 
     ::selection { background: rgba(255, 255, 255, .16); }
+    :root[data-theme="light"] ::selection { background: rgba(0, 0, 0, .12); }
 
     a { color: inherit; text-decoration: none; }
 
@@ -143,6 +177,28 @@
     .nav-links a:hover::after { transform: scaleX(1); }
     .nav-links a.active { color: var(--text); }
     .nav-links a.active::after { transform: scaleX(1); }
+
+    .nav-right { display: flex; align-items: center; gap: 22px; }
+
+    .theme-toggle {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: color .25s var(--ease), border-color .25s var(--ease);
+    }
+
+    .theme-toggle:hover { color: var(--text); border-color: var(--line-strong); }
+    .theme-toggle svg { width: 16px; height: 16px; }
+    .theme-toggle .ico-moon { display: none; }
+    :root[data-theme="light"] .theme-toggle .ico-sun { display: none; }
+    :root[data-theme="light"] .theme-toggle .ico-moon { display: block; }
 
     /* ── 页头 ──────────────────────────────────────────────── */
     .page-head { margin-bottom: 24px; }
@@ -626,6 +682,19 @@
 
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+    /* ── 浅色主题：硬编码 UI 色覆盖 ────────────────────────── */
+    /* 预览区 .stage / video / GIF 结果画布的 #000 与裁剪遮罩为内容底色，浅色下保留 */
+    :root[data-theme="light"] .pick-btn:hover { background: rgba(0, 0, 0, .08); border-color: rgba(0, 0, 0, .3); }
+    :root[data-theme="light"] .run-btn:hover,
+    :root[data-theme="light"] .save-btn:hover { background: rgba(0, 0, 0, .08); }
+    /* stage-cover 浮在黑色视频画面上，保留深底、百分比文字改用浅灰保证对比度 */
+    :root[data-theme="light"] .stage-cover .pct { color: #c9c9d2; }
+    :root[data-theme="light"] input[type="range"]::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(0, 0, 0, .06); }
+    :root[data-theme="light"] input[type="range"]::-webkit-slider-thumb:hover { box-shadow: 0 0 0 5px rgba(20, 154, 88, .18); }
+    :root[data-theme="light"] input[type="range"]::-moz-range-thumb { box-shadow: 0 0 0 4px rgba(0, 0, 0, .06); }
+    :root[data-theme="light"] input[type="range"]::-moz-range-thumb:hover { box-shadow: 0 0 0 5px rgba(20, 154, 88, .18); }
+    :root[data-theme="light"] .toast { background: #ececef; }
+
     /* ── 入场动画 ──────────────────────────────────────────── */
     .rise {
       opacity: 0;
@@ -668,10 +737,23 @@
         <span class="slash">/</span>
         <span class="mark-sub">视频转 GIF</span>
       </div>
-      <nav class="nav-links">
-        <a href="../../index.html">首页</a>
-        <a class="back-link" href="../index.html">← 返回工具箱</a>
-      </nav>
+      <div class="nav-right">
+        <nav class="nav-links">
+          <a href="../../index.html">首页</a>
+          <a class="back-link" href="../index.html">← 返回工具箱</a>
+        </nav>
+        <button class="theme-toggle" id="theme-toggle" aria-label="切换明暗主题" title="切换明暗主题">
+          <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
     </header>
 
     <section class="page-head rise d1">
@@ -1398,6 +1480,21 @@
         toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 3400);
       }
     })();
+  </script>
+  <script>
+    document.getElementById('theme-toggle').addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('theme', next); } catch (e) {}
+    });
+
+    matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+      let saved = null;
+      try { saved = localStorage.getItem('theme'); } catch (err) {}
+      if (saved !== 'light' && saved !== 'dark') {
+        document.documentElement.setAttribute('data-theme', e.matches ? 'light' : 'dark');
+      }
+    });
   </script>
 </body>
 </html>

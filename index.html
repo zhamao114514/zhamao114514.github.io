@@ -3,11 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <title>沫友乾的个人站</title>
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') {
+        t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
   <style>
     /* ── 设计令牌 ───────────────────────────────────────────── */
     :root {
+      color-scheme: dark;
       --bg:            #08080a;
       --surface:       rgba(255, 255, 255, 0.022);
       --surface-hover: rgba(255, 255, 255, 0.045);
@@ -18,6 +29,20 @@
       --faint:         #5a5a63;
       --live:          #3ddc84;
       --ease:          cubic-bezier(.22, .8, .24, 1);
+    }
+
+    /* ── 浅色主题令牌 ───────────────────────────────────────── */
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg:            #f6f6f7;
+      --surface:       rgba(0, 0, 0, 0.025);
+      --surface-hover: rgba(0, 0, 0, 0.05);
+      --line:          rgba(0, 0, 0, 0.09);
+      --line-strong:   rgba(0, 0, 0, 0.2);
+      --text:          #1a1a1e;
+      --muted:         #55555e;
+      --faint:         #6f6f78;
+      --live:          #149a58;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
@@ -49,6 +74,12 @@
         radial-gradient(38rem 22rem at 88% 4%,  rgba(120, 140, 190, .05), transparent 60%);
     }
 
+    :root[data-theme="light"] body::before {
+      background:
+        radial-gradient(60rem 32rem at 50% -12%, rgba(120, 140, 190, .13), transparent 62%),
+        radial-gradient(38rem 22rem at 88% 4%,  rgba(100, 120, 170, .07), transparent 60%);
+    }
+
     /* 细腻噪点，避免大面积纯黑显得平板 */
     body::after {
       content: "";
@@ -61,6 +92,7 @@
     }
 
     ::selection { background: rgba(255, 255, 255, .16); }
+    :root[data-theme="light"] ::selection { background: rgba(0, 0, 0, .12); }
 
     a { color: inherit; text-decoration: none; }
 
@@ -143,6 +175,28 @@
     .nav-links a:hover { color: var(--text); }
     .nav-links a:hover::after { transform: scaleX(1); }
 
+    .nav-right { display: flex; align-items: center; gap: 22px; }
+
+    .theme-toggle {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: color .25s var(--ease), border-color .25s var(--ease);
+    }
+
+    .theme-toggle:hover { color: var(--text); border-color: var(--line-strong); }
+    .theme-toggle svg { width: 16px; height: 16px; }
+    .theme-toggle .ico-moon { display: none; }
+    :root[data-theme="light"] .theme-toggle .ico-sun { display: none; }
+    :root[data-theme="light"] .theme-toggle .ico-moon { display: block; }
+
     /* ── 主区 ──────────────────────────────────────────────── */
     main { flex: 1; padding-top: 72px; }
 
@@ -170,6 +224,10 @@
       box-shadow: 0 0 0 1px var(--line-strong), 0 18px 40px -18px rgba(0, 0, 0, .9);
     }
 
+    :root[data-theme="light"] .avatar {
+      box-shadow: 0 0 0 1px var(--line-strong), 0 18px 40px -18px rgba(0, 0, 0, .28);
+    }
+
     /* 图片缺失时的字母占位，保持版式不塌 */
     .avatar-fallback {
       display: none;
@@ -182,6 +240,10 @@
       color: var(--text);
       background: linear-gradient(150deg, #1c1c22, #0e0e12);
       box-shadow: 0 0 0 1px var(--line-strong);
+    }
+
+    :root[data-theme="light"] .avatar-fallback {
+      background: linear-gradient(150deg, #ececef, #f8f8fa);
     }
 
     .hero-text { min-width: 0; }
@@ -309,7 +371,7 @@
       padding: 0 10px;
       border: 1px solid var(--line);
       border-radius: 10px;
-      background: rgba(255, 255, 255, .02);
+      background: var(--surface);
       font-size: .8rem;
       font-weight: 600;
       letter-spacing: .12em;
@@ -414,10 +476,23 @@
         <span class="slash">/</span>
         <span class="mark-sub">个人站</span>
       </div>
-      <nav class="nav-links">
-        <a href="blog">博客</a>
-        <a href="tools">工具箱</a>
-      </nav>
+      <div class="nav-right">
+        <nav class="nav-links">
+          <a href="blog">博客</a>
+          <a href="tools">工具箱</a>
+        </nav>
+        <button class="theme-toggle" id="theme-toggle" aria-label="切换明暗主题" title="切换明暗主题">
+          <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
     </header>
 
     <main>
@@ -657,6 +732,20 @@
     loadIP();
     tick();
     setInterval(tick, 1000);
+
+    document.getElementById('theme-toggle').addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('theme', next); } catch (e) {}
+    });
+
+    matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+      let saved = null;
+      try { saved = localStorage.getItem('theme'); } catch (err) {}
+      if (saved !== 'light' && saved !== 'dark') {
+        document.documentElement.setAttribute('data-theme', e.matches ? 'light' : 'dark');
+      }
+    });
   </script>
 </body>
 </html>
