@@ -1,0 +1,31 @@
+# ── 工具生成 / 本地工作区 ──────────────────────────────
+# CommandCode 等 AI 编码工具在仓库根目录留下的工作目录
+.commandcode/
+
+# ── 编辑器 / 操作系统 ──────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Node / Vite（tools-vue）───────────────────────────
+node_modules/
+tools-vue/dist/
+.vite/
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# ── Hugo（blog/ 下的配置目前尚未启用，仅预留）─────────
+# 如果以后改用 Hugo 构建并提交 public/ 产物，请删掉下面两行
+blog/public/
+blog/resources/
+blog/.hugo_build.lock
+
+# ── 日志 / 临时文件 ───────────────────────────────────
+*.log
+*.tmp
