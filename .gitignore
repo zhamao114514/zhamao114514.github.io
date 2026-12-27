@@ -12,9 +12,9 @@
 Thumbs.db
 desktop.ini
 
-# ── Node / Vite（tools-vue）───────────────────────────
+# ── Node / Vite（tools-vue 源码，构建产物输出到 tools/markdown/）──
 node_modules/
-tools-vue/dist/
+.pnpm-store/
 .vite/
 npm-debug.log*
 pnpm-debug.log*

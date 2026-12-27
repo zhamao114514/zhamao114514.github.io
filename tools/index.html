@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='%2308080a' stroke='%233ddc84' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%233ddc84'/%3E%3C/svg%3E">
   <title>工具箱 - 沫友乾的个人站</title>
   <script>
     (function () {
@@ -559,20 +560,20 @@
         <span class="tag">效率</span>
       </a>
 
-      <!-- Vue 工具集线上尚未构建（地址 404），暂时不挂链接，等 npm run build 上线后再改回 <a> -->
-      <div class="tool-card disabled"
-           data-cat="vue" data-name="Vue 工具集"
-           data-desc="基于 Vue 3 的复杂交互工具（需先构建）">
+      <a class="tool-card" href="markdown/index.html"
+         data-cat="vue" data-name="Markdown 写作台"
+         data-desc="本地 Markdown 编辑器，实时预览博客文章样式，支持草稿、图片和独立静态文章导出">
         <span class="ico" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
                stroke-linecap="round" stroke-linejoin="round">
-            <path d="M13 2.5 5 13h5l-1 8.5L17 11h-5z"/>
+            <rect x="3.5" y="3.5" width="17" height="17" rx="3"/>
+            <path d="M7 15V9l2.6 3L12.2 9v6M16.5 9v6M16.5 15l1.8-2M16.5 15l1.8 2"/>
           </svg>
         </span>
-        <span class="name">Vue 工具集</span>
-        <span class="desc">基于 Vue 3 的复杂交互工具（需先构建）</span>
+        <span class="name">Markdown 写作台</span>
+        <span class="desc">本地 Markdown 编辑器，实时预览博客文章样式，支持草稿、图片和独立静态文章导出</span>
         <span class="tag">Vue</span>
-      </div>
+      </a>
 
       <div class="tool-card disabled"
            data-cat="vue" data-name="更多工具"
@@ -591,7 +592,7 @@
 
     <div class="empty" id="empty">没有找到匹配的工具</div>
 
-    <footer>© <span id="year">2026</span> 沫友乾 · 纯静态 · 无需构建</footer>
+    <footer>© <span id="year">2026</span> 沫友乾 · 纯静态 · 本地优先</footer>
   </div>
 
   <script>
