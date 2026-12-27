@@ -14,14 +14,19 @@ const dialog = ref(null)
 const hasAssets = computed(() => (props.doc?.assets?.length || 0) > 0)
 const exportName = computed(() => `${exportBaseName(props.doc?.title)}.html`)
 const assetDirectory = computed(() => `${exportBaseName(props.doc?.title)}.assets/`)
+let bodyOverflowBeforeOpen = null
 
 watch(
   () => props.open,
   async (open) => {
-    document.body.style.overflow = open ? 'hidden' : ''
     if (open) {
+      bodyOverflowBeforeOpen = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
       await nextTick()
       dialog.value?.focus()
+    } else if (bodyOverflowBeforeOpen !== null) {
+      document.body.style.overflow = bodyOverflowBeforeOpen
+      bodyOverflowBeforeOpen = null
     }
   },
   { immediate: true },
@@ -34,7 +39,7 @@ function handleKey(event) {
 onMounted(() => window.addEventListener('keydown', handleKey))
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKey)
-  document.body.style.overflow = ''
+  if (bodyOverflowBeforeOpen !== null) document.body.style.overflow = bodyOverflowBeforeOpen
 })
 </script>
 

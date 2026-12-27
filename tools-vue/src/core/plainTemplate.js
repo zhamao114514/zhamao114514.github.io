@@ -22,6 +22,8 @@ export const PLAIN_DOCUMENT_STYLES = `
   --doc-mark-bg: #fff8c5;
   --doc-selection: rgba(9, 105, 218, .16);
   --doc-accent: #0969da;
+  --doc-highlight: #0969da;
+  --doc-highlight-bg: rgba(9, 105, 218, .075);
   --doc-hl-comment: #6e7781;
   --doc-hl-keyword: #cf222e;
   --doc-hl-string: #0a3069;
@@ -52,6 +54,8 @@ export const PLAIN_DOCUMENT_STYLES = `
   --doc-mark-bg: rgba(210, 153, 34, .28);
   --doc-selection: rgba(56, 139, 253, .34);
   --doc-accent: #58a6ff;
+  --doc-highlight: #58a6ff;
+  --doc-highlight-bg: rgba(56, 139, 253, .12);
   --doc-hl-comment: #8b949e;
   --doc-hl-keyword: #ff7b72;
   --doc-hl-string: #a5d6ff;
@@ -118,6 +122,20 @@ body {
 .plain-content { overflow-wrap: anywhere; }
 .plain-content > :first-child { margin-top: 0; }
 .plain-content > :last-child { margin-bottom: 0; }
+
+.plain-content .source-line-highlight {
+  outline: 2px solid var(--doc-highlight);
+  outline-offset: 4px;
+  border-radius: 4px;
+  background-color: var(--doc-highlight-bg);
+  transition: outline-color .16s, background-color .16s;
+}
+
+.plain-content .table-wrap.source-line-highlight,
+.plain-content pre.source-line-highlight,
+.plain-content blockquote.source-line-highlight {
+  outline-offset: 3px;
+}
 
 .plain-content p {
   margin: 0 0 18px;

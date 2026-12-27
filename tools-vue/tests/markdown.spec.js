@@ -17,7 +17,8 @@ describe('Markdown rendering and sanitizing', () => {
 const answer = 42
 \`\`\`
 `)
-    expect(result.html).toContain('<div class="table-wrap"><table>')
+    expect(result.html).toContain('<div class="table-wrap"')
+    expect(result.html).toContain('<table>')
     expect(result.html).toContain('type="checkbox"')
     expect(result.html).toContain('checked')
     expect(result.html).toContain('<s>旧内容</s>')
@@ -40,7 +41,7 @@ const answer = 42
 
   it('allows safe raw HTML and normalizes h1 to h2', () => {
     const result = renderMarkdown('# Markdown 的一级标题\n\n<details><summary>更多</summary>内容</details>\n\n<h1>HTML 标题</h1>')
-    expect(result.html).toContain('<h2>Markdown 的一级标题</h2>')
+    expect(result.html).toMatch(/<h2[^>]*>Markdown 的一级标题<\/h2>/)
     expect(result.html).toContain('<h2>HTML 标题</h2>')
     expect(result.html).not.toContain('<h1')
     expect(result.html).toContain('<details><summary>更多</summary>')
@@ -120,5 +121,34 @@ const answer = 42
     expect(stats.words).toBe(7)
     expect(stats.minutes).toBe(1)
     expect(getTextStats('').minutes).toBe(0)
+  })
+
+  it('annotates preview blocks with source lines but keeps exported HTML clean', () => {
+    const source = [
+      '# 标题',
+      '',
+      '一段正文。',
+      '',
+      '- 列表项',
+      '',
+      '```js',
+      'const mapped = true',
+      '```',
+      '',
+      '| 列一 | 列二 |',
+      '| --- | --- |',
+      '| 值一 | 值二 |',
+    ].join('\n')
+    const preview = renderMarkdown(source)
+    expect(preview.html).toMatch(/<h2 source-start="0" source-end="1">/)
+    expect(preview.html).toMatch(/<p source-start="2" source-end="3">/)
+    expect(preview.html).toMatch(/<li[^>]*source-start="4"[^>]*source-end="6"/)
+    expect(preview.html).toMatch(/<pre source-start="6" source-end="9"><code/)
+    expect(preview.html).toMatch(/class="table-wrap" source-start="10" source-end="13"/)
+    expect(preview.html).toMatch(/<thead>/)
+    expect(preview.html).not.toMatch(/<tr[^>]*source-start/)
+    const exported = renderMarkdown(source, { mode: 'export', assetUrls: new Set() })
+    expect(exported.html).not.toContain('source-start')
+    expect(exported.html).not.toContain('source-end')
   })
 })

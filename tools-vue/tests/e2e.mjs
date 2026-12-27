@@ -96,6 +96,16 @@ async function waitSaved(page) {
   )
 }
 
+async function waitScrollRatio(read, expected, tolerance, label) {
+  let last
+  for (let attempt = 0; attempt < 70; attempt += 1) {
+    try { last = await read() } catch (error) { last = { error: error.message } }
+    if (last && !last.error && Math.abs(last.ratio - expected) <= tolerance) return last
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  throw new Error(`${label}: expected ratio ${expected}, last ${JSON.stringify(last)}`)
+}
+
 async function assertNoOverflow(page, label) {
   const widths = await page.evaluate(() => ({
     viewport: window.innerWidth,
@@ -229,6 +239,152 @@ assert.equal(await previewFrame().locator('.article-card').count(), 0)
 assert.equal(await previewDocument().locator('.background').count(), 0)
 assert.equal(await page.locator('.toast-success').filter({ hasText: '彩蛋' }).count(), 0)
 assert.equal(await page.locator('[data-testid="writer-title"]').getAttribute('title'), null)
+
+// Maximize: the editing area fills the viewport and restores by button or Escape.
+const composer = page.locator('.composer')
+const beforeMaximize = await composer.boundingBox()
+assert.ok(beforeMaximize.x > 50 && beforeMaximize.width < 1440 && beforeMaximize.y > 0)
+const maximizeButton = page.locator('[data-testid="toggle-maximize"]')
+assert.equal(await maximizeButton.getAttribute('aria-pressed'), 'false')
+assert.ok((await maximizeButton.innerText()).includes('最大化'))
+await maximizeButton.click()
+await page.waitForFunction(() => document.querySelector('.composer').classList.contains('maximized'))
+await page.waitForTimeout(120)
+const maximizedBox = await composer.boundingBox()
+assert.ok(Math.abs(maximizedBox.x) <= 0.5 && Math.abs(maximizedBox.y) <= 0.5)
+assert.ok(Math.abs(maximizedBox.width - 1440) <= 0.5 && Math.abs(maximizedBox.height - 1000) <= 0.5)
+assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden')
+assert.equal(await maximizeButton.getAttribute('aria-pressed'), 'true')
+assert.ok((await maximizeButton.innerText()).includes('还原'))
+assert.equal(await page.locator('.editor-pane').isVisible(), true)
+assert.equal(await page.locator('.preview-pane').isVisible(), true)
+await page.screenshot({ path: path.join(artifactDir, 'desktop-maximized.png') })
+await maximizeButton.click()
+await page.waitForFunction(() => !document.querySelector('.composer').classList.contains('maximized'))
+assert.equal(await page.evaluate(() => document.body.style.overflow), '')
+const restoredBox = await composer.boundingBox()
+assert.ok(restoredBox.x > 50 && restoredBox.width < 1440)
+await maximizeButton.click()
+await page.waitForFunction(() => document.querySelector('.composer').classList.contains('maximized'))
+await page.keyboard.press('Escape')
+await page.waitForFunction(() => !document.querySelector('.composer').classList.contains('maximized'))
+assert.equal(await page.evaluate(() => document.body.style.overflow), '')
+await page.waitForTimeout(100)
+
+// Build a long document so both panes have real scrollable height.
+await page.locator('.cm-content').click()
+await page.keyboard.press('Control+End')
+const longTail = Array.from({ length: 64 }, (_, index) => `\n\n段落 ${index + 1}：这是用于验证双向同步滚动与编辑行高亮的补充内容。`).join('')
+await page.keyboard.insertText(longTail)
+await previewFrame().locator('p').filter({ hasText: '段落 64' }).waitFor()
+await waitSaved(page)
+
+const syncToggle = page.locator('[data-testid="sync-scroll-toggle"]')
+const highlightToggle = page.locator('[data-testid="highlight-toggle"]')
+assert.equal(await syncToggle.getAttribute('role'), 'switch')
+assert.equal(await syncToggle.getAttribute('aria-checked'), 'true')
+assert.equal(await highlightToggle.getAttribute('role'), 'switch')
+assert.equal(await highlightToggle.getAttribute('aria-checked'), 'false')
+assert.ok((await syncToggle.innerText()).includes('同步滚动'))
+assert.ok((await highlightToggle.innerText()).includes('高亮编辑行'))
+
+const editorMetrics = () => page.locator('.cm-scroller').evaluate((element) => {
+  const max = Math.max(0, element.scrollHeight - element.clientHeight)
+  return { max, top: element.scrollTop, ratio: max > 0 ? element.scrollTop / max : 0 }
+})
+const previewMetrics = () => previewDocument().evaluate(() => {
+  const element = document.scrollingElement || document.documentElement
+  const max = Math.max(0, element.scrollHeight - element.clientHeight)
+  return { max, top: element.scrollTop, ratio: max > 0 ? element.scrollTop / max : 0 }
+})
+const editorRanges = await editorMetrics()
+const previewRanges = await previewMetrics()
+assert.ok(editorRanges.max > 200, `editor is not scrollable: ${JSON.stringify(editorRanges)}`)
+assert.ok(previewRanges.max > 200, `preview is not scrollable: ${JSON.stringify(previewRanges)}`)
+
+// Sync ON: scrolling either pane moves the other pane in both directions.
+await page.locator('.cm-scroller').evaluate((element) => { element.scrollTop = 0 })
+await waitScrollRatio(previewMetrics, 0, 0.015, 'editor to preview top')
+await page.locator('.cm-scroller').evaluate((element) => {
+  element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) * 0.58)
+})
+const previewAt58 = await waitScrollRatio(previewMetrics, 0.58, 0.045, 'editor to preview 58%')
+assert.ok(previewAt58.top > 100)
+await previewDocument().evaluate(() => {
+  const element = document.scrollingElement || document.documentElement
+  element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) * 0.24)
+})
+const editorAt24 = await waitScrollRatio(editorMetrics, 0.24, 0.04, 'preview to editor 24%')
+assert.ok(editorAt24.top > 20)
+
+// Sync OFF: each pane can move independently.
+await syncToggle.click()
+assert.equal(await syncToggle.getAttribute('aria-checked'), 'false')
+await page.locator('.cm-scroller').evaluate((element) => {
+  element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) * 0.72)
+})
+await page.waitForTimeout(280)
+const previewWhileOff = await previewMetrics()
+const editorWhileOff = await editorMetrics()
+assert.ok(Math.abs(previewWhileOff.ratio - 0.24) < 0.04, `preview moved while sync was off: ${JSON.stringify(previewWhileOff)}`)
+assert.ok(Math.abs(editorWhileOff.ratio - 0.72) < 0.035, `editor did not move independently: ${JSON.stringify(editorWhileOff)}`)
+await previewDocument().evaluate(() => {
+  const element = document.scrollingElement || document.documentElement
+  element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) * 0.82)
+})
+await page.waitForTimeout(280)
+const editorAfterPreviewOff = await editorMetrics()
+assert.ok(Math.abs(editorAfterPreviewOff.ratio - editorWhileOff.ratio) < 0.02, 'editor followed preview while sync was off')
+
+// Sync ON again: it immediately aligns preview with the editor's current position.
+await syncToggle.click()
+assert.equal(await syncToggle.getAttribute('aria-checked'), 'true')
+const alignedAfterOn = await waitScrollRatio(previewMetrics, editorAfterPreviewOff.ratio, 0.045, 'sync re-enabled alignment')
+assert.ok(Math.abs(alignedAfterOn.ratio - editorAfterPreviewOff.ratio) < 0.045)
+
+// Highlight OFF by default. Turning it ON outlines the rendered block of the current editor line.
+await previewFrame().locator('.source-line-highlight').waitFor({ state: 'detached' })
+await highlightToggle.click()
+assert.equal(await highlightToggle.getAttribute('aria-checked'), 'true')
+await previewFrame().locator('p.source-line-highlight').filter({ hasText: '段落 64' }).waitFor()
+assert.equal(await previewDocument().locator('.source-line-highlight').count(), 1)
+assert.ok(Number(await previewDocument().locator('p.source-line-highlight').getAttribute('source-start')) > 40)
+await page.screenshot({ path: path.join(artifactDir, 'desktop-highlight-paragraph.png') })
+
+// Move to the first source line: the matching preview heading is outlined.
+await page.locator('.cm-content').click()
+await page.keyboard.press('Control+Home')
+await page.waitForFunction(() => document.querySelector('.statusbar')?.innerText.includes('第 1 行'))
+await previewFrame().locator('h2.source-line-highlight').filter({ hasText: '浏览器验证文档' }).waitFor()
+assert.equal(await previewDocument().locator('.source-line-highlight').count(), 1)
+const outlineStyle = await previewDocument().locator('h2.source-line-highlight').evaluate((element) => ({
+  style: getComputedStyle(element).outlineStyle,
+  width: getComputedStyle(element).outlineWidth,
+}))
+assert.equal(outlineStyle.style, 'solid')
+assert.notEqual(outlineStyle.width, '0px')
+
+// Move to a table source line: the whole rendered table wrapper is outlined.
+await page.locator('.cm-line').filter({ hasText: '| 项目 | 状态 |' }).first().click()
+await page.waitForFunction(() => document.querySelector('.statusbar')?.innerText.includes('第 10 行'))
+await previewFrame().locator('.table-wrap.source-line-highlight').waitFor()
+assert.equal(await previewDocument().locator('.source-line-highlight').count(), 1)
+assert.equal(await previewDocument().locator('.source-line-highlight table').count(), 1)
+await page.screenshot({ path: path.join(artifactDir, 'desktop-highlight-table.png') })
+
+// OFF clears the outline immediately.
+await highlightToggle.click()
+assert.equal(await highlightToggle.getAttribute('aria-checked'), 'false')
+await previewFrame().locator('.source-line-highlight').waitFor({ state: 'detached' })
+
+// Both switches belong to split mode; leaving split hides them.
+await page.locator('[data-mode="edit"]').click()
+assert.equal(await page.locator('[data-testid="sync-scroll-toggle"]').count(), 0)
+assert.equal(await page.locator('[data-testid="highlight-toggle"]').count(), 0)
+await page.locator('[data-mode="split"]').click()
+assert.equal(await syncToggle.getAttribute('aria-checked'), 'true')
+assert.equal(await highlightToggle.getAttribute('aria-checked'), 'false')
+await previewFrame().locator('.source-line-highlight').waitFor({ state: 'detached' })
 
 // Create another blank draft and exercise toolbar formatting.
 await page.locator('[data-testid="new-doc"]').click()

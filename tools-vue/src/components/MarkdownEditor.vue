@@ -13,11 +13,14 @@ const props = defineProps({
   placeholder: { type: String, default: '从这里开始写 Markdown…' },
 })
 
-const emit = defineEmits(['update:modelValue', 'save', 'image-files', 'cursor'])
+const emit = defineEmits(['update:modelValue', 'save', 'image-files', 'cursor', 'scroll'])
 
 const host = ref(null)
 const fileInput = ref(null)
 let view = null
+let scroller = null
+let ignoredScrollTop = null
+let ignoredScrollTimer = null
 
 const editorTheme = EditorView.theme({
   '&': {
@@ -107,6 +110,46 @@ function emitCursor(editor) {
   const head = editor.state.selection.main.head
   const line = editor.state.doc.lineAt(head)
   emit('cursor', { line: line.number, column: head - line.from + 1 })
+}
+
+function scrollMetrics(element = scroller) {
+  if (!element) return null
+  const max = Math.max(0, element.scrollHeight - element.clientHeight)
+  return {
+    max,
+    ratio: max > 0 ? Math.min(1, Math.max(0, element.scrollTop / max)) : 0,
+  }
+}
+
+function handleEditorScroll(event) {
+  const element = event.currentTarget
+  if (ignoredScrollTop !== null && Math.abs(element.scrollTop - ignoredScrollTop) < 2) {
+    ignoredScrollTop = null
+    return
+  }
+  ignoredScrollTop = null
+  const metrics = scrollMetrics(element)
+  if (metrics) emit('scroll', { ratio: metrics.ratio })
+}
+
+function getScrollRatio() {
+  return scrollMetrics()?.ratio ?? 0
+}
+
+/** Set from the preview side; ignore the scroll event caused by this assignment. */
+function scrollToRatio(ratio) {
+  if (!view || !scroller) return
+  const metrics = scrollMetrics()
+  if (!metrics || metrics.max <= 0) return
+  const target = Math.min(1, Math.max(0, Number(ratio) || 0)) * metrics.max
+  if (Math.abs(scroller.scrollTop - target) < 0.75) return
+  ignoredScrollTop = target
+  if (ignoredScrollTimer) clearTimeout(ignoredScrollTimer)
+  ignoredScrollTimer = window.setTimeout(() => {
+    ignoredScrollTop = null
+    ignoredScrollTimer = null
+  }, 200)
+  scroller.scrollTop = target
 }
 
 function replaceSelection(prefix, suffix, placeholderText) {
@@ -232,7 +275,7 @@ function focus() {
   view?.focus()
 }
 
-defineExpose({ insertAt, focus })
+defineExpose({ insertAt, focus, getScrollRatio, scrollToRatio })
 
 onMounted(() => {
   const extensions = [
@@ -291,6 +334,8 @@ onMounted(() => {
     }),
     parent: host.value,
   })
+  scroller = view.scrollDOM
+  scroller.addEventListener('scroll', handleEditorScroll, { passive: true })
   emitCursor(view)
 })
 
@@ -302,13 +347,17 @@ watch(
       changes: { from: 0, to: view.state.doc.length, insert: value },
       selection: { anchor: 0 },
     })
+    if (scroller) scroller.scrollTop = 0
     emitCursor(view)
   },
 )
 
 onBeforeUnmount(() => {
+  scroller?.removeEventListener('scroll', handleEditorScroll)
+  if (ignoredScrollTimer) clearTimeout(ignoredScrollTimer)
   view?.destroy()
   view = null
+  scroller = null
 })
 </script>
 

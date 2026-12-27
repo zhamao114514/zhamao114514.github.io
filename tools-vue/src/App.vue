@@ -47,8 +47,12 @@ const viewMode = ref(window.matchMedia('(max-width: 820px)').matches ? 'edit' : 
 const cursor = ref({ line: 1, column: 1 })
 const assetUrls = ref(new Map())
 const editorRef = ref(null)
+const previewRef = ref(null)
 const publishOpen = ref(false)
 const zipBusy = ref(false)
+const syncScroll = ref(true)
+const highlightEnabled = ref(false)
+const isMaximized = ref(false)
 const toasts = ref([])
 const currentYear = new Date().getFullYear()
 
@@ -95,6 +99,59 @@ function notify(message, type = 'info', duration = 3200) {
 function toggleTheme() {
   theme.value = theme.value === 'light' ? 'dark' : 'light'
 }
+
+function handleEditorScroll({ ratio }) {
+  if (!syncScroll.value || viewMode.value !== 'split') return
+  previewRef.value?.scrollToRatio(ratio)
+}
+
+function handlePreviewScroll({ ratio }) {
+  if (!syncScroll.value || viewMode.value !== 'split') return
+  editorRef.value?.scrollToRatio(ratio)
+}
+
+async function alignPreviewToEditor() {
+  await nextTick()
+  if (syncScroll.value && viewMode.value === 'split') {
+    previewRef.value?.scrollToRatio(editorRef.value?.getScrollRatio() ?? 0)
+  }
+}
+
+function updatePreviewHighlight() {
+  const line = highlightEnabled.value && viewMode.value === 'split' ? cursor.value.line : null
+  previewRef.value?.highlightSourceLine(line)
+}
+
+async function toggleMaximized() {
+  isMaximized.value = !isMaximized.value
+  if (isMaximized.value) await alignPreviewToEditor()
+}
+
+watch(syncScroll, (enabled) => {
+  if (enabled) void alignPreviewToEditor()
+})
+
+watch(viewMode, async (mode) => {
+  await nextTick()
+  if (mode === 'split' && syncScroll.value) {
+    previewRef.value?.scrollToRatio(editorRef.value?.getScrollRatio() ?? 0)
+  }
+  updatePreviewHighlight()
+})
+
+watch(highlightEnabled, () => {
+  void nextTick().then(updatePreviewHighlight)
+})
+
+watch(() => cursor.value.line, () => {
+  if (highlightEnabled.value && viewMode.value === 'split') {
+    void nextTick().then(updatePreviewHighlight)
+  }
+})
+
+watch(isMaximized, (value) => {
+  document.body.style.overflow = value ? 'hidden' : ''
+})
 
 watch(
   theme,
@@ -492,8 +549,9 @@ function handleGlobalKeydown(event) {
   if (modifier && !event.altKey && event.key.toLowerCase() === 's') {
     event.preventDefault()
     void saveNow()
-  } else if (event.key === 'Escape' && sidebarOpen.value && !publishOpen.value) {
-    sidebarOpen.value = false
+  } else if (event.key === 'Escape' && !publishOpen.value) {
+    if (isMaximized.value) isMaximized.value = false
+    else if (sidebarOpen.value) sidebarOpen.value = false
   }
 }
 
@@ -522,6 +580,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.removeEventListener('beforeunload', handleBeforeUnload)
   if (saveTimer) clearTimeout(saveTimer)
+  if (isMaximized.value) document.body.style.overflow = ''
   clearAssetUrls()
 })
 </script>
@@ -611,7 +670,7 @@ onBeforeUnmount(() => {
           @update:title="updateField('title', $event)"
         />
 
-        <section class="composer" aria-label="Markdown 编辑与预览">
+        <section class="composer" :class="{ maximized: isMaximized }" aria-label="Markdown 编辑与预览">
           <div class="composer-bar">
             <div class="mode-tabs" role="group" aria-label="工作区视图">
               <button
@@ -627,9 +686,54 @@ onBeforeUnmount(() => {
                 {{ mode.label }}
               </button>
             </div>
-            <div class="composer-meta">
-              <span class="live-indicator"><span aria-hidden="true"></span>独立文档预览</span>
-              <span class="composer-stats">{{ statsLabel }}</span>
+            <div class="composer-right">
+              <div v-if="viewMode === 'split'" class="sync-controls" role="group" aria-label="分栏辅助开关">
+                <button
+                  type="button"
+                  class="switch-control"
+                  role="switch"
+                  :aria-checked="syncScroll"
+                  title="编辑区与实时预览同步滚动"
+                  data-testid="sync-scroll-toggle"
+                  @click="syncScroll = !syncScroll"
+                >
+                  <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                  <span>同步滚动</span>
+                </button>
+                <button
+                  type="button"
+                  class="switch-control"
+                  role="switch"
+                  :aria-checked="highlightEnabled"
+                  title="在实时预览中高亮当前编辑行对应的内容"
+                  data-testid="highlight-toggle"
+                  @click="highlightEnabled = !highlightEnabled"
+                >
+                  <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                  <span>高亮编辑行</span>
+                </button>
+              </div>
+              <div class="composer-meta">
+                <span class="live-indicator"><span aria-hidden="true"></span>独立文档预览</span>
+                <span class="composer-stats">{{ statsLabel }}</span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-ghost maximize-button"
+                :aria-label="isMaximized ? '还原编辑区域' : '最大化编辑区域'"
+                :aria-pressed="isMaximized"
+                :title="isMaximized ? '还原编辑区域 (Esc)' : '最大化编辑区域'"
+                data-testid="toggle-maximize"
+                @click="toggleMaximized"
+              >
+                <svg v-if="!isMaximized" class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8.5 3.5h-5v5M20.5 8.5v-5h-5M3.5 15.5v5h5M15.5 20.5h5v-5"/>
+                </svg>
+                <svg v-else class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3.5 8.5h5v-5M20.5 8.5h-5v-5M8.5 20.5v-5h-5M15.5 20.5v-5h5"/>
+                </svg>
+                <span>{{ isMaximized ? '还原' : '最大化' }}</span>
+              </button>
             </div>
           </div>
 
@@ -647,6 +751,7 @@ onBeforeUnmount(() => {
                 @save="saveNow"
                 @image-files="handleImageFiles"
                 @cursor="cursor = $event"
+                @scroll="handleEditorScroll"
               />
             </section>
 
@@ -656,7 +761,12 @@ onBeforeUnmount(() => {
                 <span class="pane-badge preview-badge">LIVE</span>
               </div>
               <div class="preview-body" :style="{ background: previewSurfaceColor }">
-                <ArticlePreview :html="previewOutput.html" @preview-link="handlePreviewLink" />
+                <ArticlePreview
+                  ref="previewRef"
+                  :html="previewOutput.html"
+                  @preview-link="handlePreviewLink"
+                  @scroll="handlePreviewScroll"
+                />
               </div>
             </section>
           </div>
@@ -913,11 +1023,93 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
+
+.composer-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-left: auto;
+}
+
+.sync-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.switch-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 29px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.71rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.18s, background 0.18s, border-color 0.18s;
+}
+
+.switch-control:hover {
+  border-color: var(--line);
+  background: var(--fill);
+  color: var(--text);
+}
+
+.switch-control[aria-checked="true"] { color: var(--text); }
+
+.switch-track {
+  position: relative;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  transition: background 0.2s var(--ease);
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  transition: transform 0.2s var(--ease);
+}
+
+.switch-control[aria-checked="true"] .switch-track { background: var(--accent-strong); }
+.switch-control[aria-checked="true"] .switch-thumb { transform: translateX(12px); }
+
+.maximize-button {
+  min-height: 30px;
+  padding: 4px 9px;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.maximize-button:hover {
+  color: var(--text);
+  border-color: var(--line);
+}
+
+.maximize-button .icon { width: 14px; height: 14px; }
 
 .mode-tabs {
   display: inline-flex;
@@ -1053,6 +1245,32 @@ onBeforeUnmount(() => {
 
 .editor-pane :deep(.editor-shell) { flex: 1; min-height: 0; }
 .preview-body { flex: 1; min-height: 0; background: var(--editor-bg); }
+
+.composer.maximized {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg-elevated);
+  box-shadow: none;
+}
+
+.composer.maximized .composer-bar { flex: 0 0 auto; }
+
+.composer.maximized .panes {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.composer.maximized .editor-pane :deep(.editor-host),
+.composer.maximized .editor-pane :deep(.editor-host .cm-editor),
+.composer.maximized .editor-pane :deep(.editor-host .cm-scroller) {
+  min-height: 0;
+}
 
 .studio.mode-edit .panes,
 .studio.mode-preview .panes { grid-template-columns: minmax(0, 1fr); }
@@ -1218,6 +1436,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 820px) {
   .composer-stats { display: none; }
+  .sync-controls { display: none; }
   .studio.mode-split .panes { grid-template-columns: minmax(0, 1fr); }
   .studio.mode-split .preview-pane { display: none; }
   .studio.mode-split .editor-pane { border-right: 0; }

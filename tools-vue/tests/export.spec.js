@@ -46,7 +46,7 @@ describe('lightweight standalone document export', () => {
     expect(light.html).toContain('<meta name="color-scheme" content="light">')
     expect(light.html).toContain('--doc-bg: #ffffff')
     expect(light.html).toContain('<h1 class="plain-title">Export &lt;Guide&gt; &amp; &quot;Notes&quot;</h1>')
-    expect(light.html).toContain('<h2>小标题</h2>')
+    expect(light.html).toMatch(/<h2[^>]*>小标题<\/h2>/)
     expect(light.html).toContain('class="hljs language-js"')
     expect(light.html).toContain('<html lang="zh-CN">')
     expect(light.html).not.toContain('<html lang="zh-CN" data-doc-theme')

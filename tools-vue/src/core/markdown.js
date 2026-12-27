@@ -63,18 +63,49 @@ const md = new MarkdownIt({
 
 md.use(taskLists, { enabled: true, label: false })
 
+const SOURCE_MAPPED_TOKENS = new Set([
+  'paragraph_open',
+  'heading_open',
+  'blockquote_open',
+  'bullet_list_open',
+  'ordered_list_open',
+  'list_item_open',
+  'table_open',
+  'fence',
+  'code_block',
+  'hr',
+])
+
+function sourceAttributes(token) {
+  if (!Array.isArray(token.map)) return ''
+  return ` source-start="${token.map[0]}" source-end="${token.map[1]}"`
+}
+
 // The article title already occupies <h1>. Normalize Markdown/HTML h1 into h2
 // so exported article bodies keep one clear heading hierarchy.
 md.renderer.rules.heading_open = (tokens, index) => {
-  const tag = tokens[index].tag === 'h1' ? 'h2' : tokens[index].tag
-  return `<${tag}>`
+  const token = tokens[index]
+  const tag = token.tag === 'h1' ? 'h2' : token.tag
+  return `<${tag}${sourceAttributes(token)}>`
 }
 md.renderer.rules.heading_close = (tokens, index) => {
   const tag = tokens[index].tag === 'h1' ? 'h2' : tokens[index].tag
   return `</${tag}>\n`
 }
-md.renderer.rules.table_open = () => '<div class="table-wrap"><table>\n'
+md.renderer.rules.table_open = (tokens, index) => (
+  `<div class="table-wrap"${sourceAttributes(tokens[index])}><table>\n`
+)
 md.renderer.rules.table_close = () => '</table></div>\n'
+md.renderer.rules.fence = (tokens, index, options) => {
+  const token = tokens[index]
+  const language = token.info ? token.info.trim().split(/\s+/g)[0] : ''
+  const highlighted = options.highlight(token.content, language)
+  return highlighted.replace('<pre', `<pre${sourceAttributes(token)}`)
+}
+md.renderer.rules.code_block = (tokens, index) => {
+  const token = tokens[index]
+  return `<pre${sourceAttributes(token)}><code class="hljs">${md.utils.escapeHtml(token.content)}</code></pre>\n`
+}
 
 const ALLOWED_TAGS = [
   'a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'cite', 'code', 'col', 'colgroup',
@@ -87,7 +118,8 @@ const ALLOWED_TAGS = [
 
 const ALLOWED_ATTR = [
   'align', 'alt', 'checked', 'class', 'colspan', 'disabled', 'height', 'href', 'id',
-  'lang', 'loading', 'local-src', 'open', 'rel', 'rowspan', 'start', 'title', 'type', 'width',
+  'lang', 'loading', 'local-src', 'open', 'rel', 'rowspan', 'source-end', 'source-start',
+  'start', 'title', 'type', 'width',
 ]
 
 const SANITIZE_OPTIONS = {
@@ -178,7 +210,15 @@ export function renderMarkdown(source, options = {}) {
     assetDirectory = 'markdown-document.assets',
   } = options
   const normalized = typeof source === 'string' ? source.replace(/\r\n?/g, '\n') : ''
-  const rawHtml = protectImageSources(md.render(normalized))
+  const env = {}
+  const tokens = md.parse(normalized, env)
+  for (const token of tokens) {
+    if (token.map && SOURCE_MAPPED_TOKENS.has(token.type)) {
+      token.attrSet('source-start', String(token.map[0]))
+      token.attrSet('source-end', String(token.map[1]))
+    }
+  }
+  const rawHtml = protectImageSources(md.renderer.render(tokens, md.options, env))
   const cleanHtml = DOMPurify.sanitize(rawHtml, SANITIZE_OPTIONS)
   const container = document.createElement('div')
   container.innerHTML = cleanHtml
@@ -249,6 +289,14 @@ export function renderMarkdown(source, options = {}) {
     if (/^https?:\/\//i.test(href)) {
       anchor.setAttribute('target', '_blank')
       anchor.setAttribute('rel', 'noopener noreferrer')
+    }
+  }
+
+  // Source-line anchors are only for the live preview; exports stay clean.
+  if (mode !== 'preview') {
+    for (const element of Array.from(container.querySelectorAll('[source-start], [source-end]'))) {
+      element.removeAttribute('source-start')
+      element.removeAttribute('source-end')
     }
   }
 
