@@ -1,19 +1,12 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ArticlePreview from './components/ArticlePreview.vue'
-import DocumentMeta from './components/DocumentMeta.vue'
+import DocumentTitle from './components/DocumentTitle.vue'
 import DraftSidebar from './components/DraftSidebar.vue'
 import MarkdownEditor from './components/MarkdownEditor.vue'
 import PublishDialog from './components/PublishDialog.vue'
+import { exportBaseName, parseMarkdownFile, serializeMarkdown } from './core/article.js'
 import {
-  createSlugCandidate,
-  parseMarkdownFile,
-  serializeMarkdown,
-  slugifyTitle,
-  validateMetadata,
-} from './core/article.js'
-import {
-  buildBlogPreviewHtml,
   buildExportHtml,
   buildPreviewHtml,
   downloadArticleHtml,
@@ -41,8 +34,6 @@ const IMAGE_TYPES = {
   'image/avif': 'avif',
 }
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
-const BLOG_STYLE_CLICK_COUNT = 5
-const BLOG_STYLE_CLICK_WINDOW = 1400
 
 const docs = ref([])
 const activeId = ref('')
@@ -58,7 +49,6 @@ const assetUrls = ref(new Map())
 const editorRef = ref(null)
 const publishOpen = ref(false)
 const zipBusy = ref(false)
-const blogPreviewEnabled = ref(false)
 const toasts = ref([])
 const currentYear = new Date().getFullYear()
 
@@ -68,29 +58,16 @@ let editRevision = 0
 let savedRevision = 0
 let previewAssetRevision = 0
 let toastId = 0
-let titleClickCount = 0
-let titleClickTimer = null
 
 const activeDoc = computed(() => docs.value.find((doc) => doc.id === activeId.value) || null)
-const metaErrors = computed(() => validateMetadata(activeDoc.value || {}))
-const previewBackgroundUrl = new URL('./preview-bg.jpg', window.location.href).href
 const previewOutput = computed(() => {
   if (!activeDoc.value) return { html: '', stats: { words: 0, minutes: 0 }, missingImages: [] }
-  if (blogPreviewEnabled.value) {
-    return buildBlogPreviewHtml(activeDoc.value, {
-      background: previewBackgroundUrl,
-      assetUrls: assetUrls.value,
-    })
-  }
   return buildPreviewHtml(activeDoc.value, {
     theme: theme.value,
     assetUrls: assetUrls.value,
   })
 })
-const previewSurfaceColor = computed(() => {
-  if (blogPreviewEnabled.value) return '#15141c'
-  return theme.value === 'light' ? '#ffffff' : '#141518'
-})
+const previewSurfaceColor = computed(() => (theme.value === 'light' ? '#ffffff' : '#141518'))
 const saveLabel = computed(() => ({
   saved: '已保存',
   dirty: '保存草稿',
@@ -117,28 +94,6 @@ function notify(message, type = 'info', duration = 3200) {
 
 function toggleTheme() {
   theme.value = theme.value === 'light' ? 'dark' : 'light'
-}
-
-function handleWriterTitleClick() {
-  titleClickCount += 1
-  if (titleClickTimer) clearTimeout(titleClickTimer)
-  if (titleClickCount >= BLOG_STYLE_CLICK_COUNT) {
-    titleClickCount = 0
-    titleClickTimer = null
-    blogPreviewEnabled.value = !blogPreviewEnabled.value
-    notify(
-      blogPreviewEnabled.value
-        ? '彩蛋已触发：实时预览已切换到博客联动风格。'
-        : '彩蛋已触发：实时预览已恢复为独立简洁样式。',
-      'success',
-      3200,
-    )
-    return
-  }
-  titleClickTimer = window.setTimeout(() => {
-    titleClickCount = 0
-    titleClickTimer = null
-  }, BLOG_STYLE_CLICK_WINDOW)
 }
 
 watch(
@@ -319,16 +274,6 @@ function updateMarkdown(value) {
   markDirty()
 }
 
-function generateSlug() {
-  if (!activeDoc.value) return
-  const title = activeDoc.value.title || ''
-  const candidate = createSlugCandidate(title)
-  updateField('slug', candidate)
-  if (!slugifyTitle(title)) {
-    notify('标题里没有可用的英文或数字，已填入日期占位，请手动改成合适的 Slug。', 'info', 4200)
-  }
-}
-
 async function selectDocument(id) {
   if (!activeDoc.value) {
     activeId.value = id
@@ -365,7 +310,7 @@ async function createNewDocument() {
   await loadAssetUrls(doc)
   if (storageReady.value) await persistActive()
   await nextTick()
-  document.querySelector('[data-testid="meta-title"]')?.focus()
+  document.querySelector('[data-testid="doc-title"]')?.focus()
 }
 
 async function removeActiveDocument() {
@@ -432,12 +377,12 @@ function handleDownloadMarkdown() {
   if (!doc) return
   try {
     const source = serializeMarkdown(doc)
-    const safeSlug = doc.slug?.replace(/[^a-z0-9-]/gi, '') || 'untitled'
-    downloadBlob(new Blob([source], { type: 'text/markdown;charset=utf-8' }), `${safeSlug}.md`)
+    const filename = `${exportBaseName(doc.title)}.md`
+    downloadBlob(new Blob([source], { type: 'text/markdown;charset=utf-8' }), filename)
     if (doc.assets?.length) {
-      notify('已导出 Markdown 源文件。图片附件不包含在单个 .md 中，请使用「导出文章」下载含图片 ZIP 或 HTML。', 'info', 5200)
+      notify('已导出 Markdown 源文件。图片附件不包含在单个 .md 中，请使用「导出文章」下载含图片 ZIP。', 'info', 5200)
     } else {
-      notify(`已导出 ${safeSlug}.md，可随时导入继续编辑。`, 'success', 3000)
+      notify(`已导出 ${filename}，可随时导入继续编辑。`, 'success', 3000)
     }
   } catch (error) {
     notify(`导出源文件失败：${error.message || '未知错误'}`, 'error')
@@ -498,10 +443,7 @@ async function openPublish() {
 
 function handleDownloadHtml() {
   const doc = activeDoc.value
-  if (!doc || Object.keys(metaErrors.value).length > 0) {
-    notify('请先修正文章信息再导出。', 'error', 3600)
-    return
-  }
+  if (!doc) return
   try {
     const { filename } = downloadArticleHtml(doc)
     notify(`已下载 ${filename}，可直接用浏览器打开，或放入任意静态站点。`, 'success', 4400)
@@ -513,10 +455,6 @@ function handleDownloadHtml() {
 async function handleDownloadZip() {
   const doc = activeDoc.value
   if (!doc || zipBusy.value) return
-  if (Object.keys(metaErrors.value).length > 0) {
-    notify('请先修正文章信息再导出。', 'error', 3600)
-    return
-  }
   if (previewOutput.value.missingImages.length > 0) {
     notify('有引用的图片未保存在草稿中，请先补全图片再下载发布包。', 'error', 4600)
     return
@@ -584,7 +522,6 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.removeEventListener('beforeunload', handleBeforeUnload)
   if (saveTimer) clearTimeout(saveTimer)
-  if (titleClickTimer) clearTimeout(titleClickTimer)
   clearAssetUrls()
 })
 </script>
@@ -630,7 +567,7 @@ onBeforeUnmount(() => {
     <section class="hero-row">
       <div class="hero-copy">
         <div class="eyebrow">Local-first Markdown studio</div>
-        <h1 class="writer-title" data-testid="writer-title" @click="handleWriterTitleClick">Markdown 写作台</h1>
+        <h1 class="writer-title" data-testid="writer-title">Markdown 写作台</h1>
         <p>专注写作、实时预览与独立导出。草稿与图片只保存在当前浏览器，默认使用简洁的纯白 Markdown 预览。</p>
       </div>
       <div class="hero-actions">
@@ -669,19 +606,9 @@ onBeforeUnmount(() => {
       />
 
       <section v-if="initialized && activeDoc" class="studio" :class="`mode-${viewMode}`">
-        <DocumentMeta
+        <DocumentTitle
           :title="activeDoc.title"
-          :slug="activeDoc.slug"
-          :date="activeDoc.date"
-          :category="activeDoc.category"
-          :excerpt="activeDoc.excerpt"
-          :errors="metaErrors"
           @update:title="updateField('title', $event)"
-          @update:slug="updateField('slug', $event)"
-          @update:date="updateField('date', $event)"
-          @update:category="updateField('category', $event)"
-          @update:excerpt="updateField('excerpt', $event)"
-          @generate-slug="generateSlug"
         />
 
         <section class="composer" aria-label="Markdown 编辑与预览">
@@ -701,7 +628,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <div class="composer-meta">
-              <span class="live-indicator" :class="{ 'blog-mode': blogPreviewEnabled }"><span aria-hidden="true"></span>{{ blogPreviewEnabled ? '彩蛋 · 博客联动风格' : '独立文档预览' }}</span>
+              <span class="live-indicator"><span aria-hidden="true"></span>独立文档预览</span>
               <span class="composer-stats">{{ statsLabel }}</span>
             </div>
           </div>
@@ -725,7 +652,7 @@ onBeforeUnmount(() => {
 
             <section class="pane preview-pane" aria-label="实时预览">
               <div class="pane-head">
-                <div class="pane-title"><span class="pane-live" aria-hidden="true"></span> 实时预览 <span class="pane-note">{{ blogPreviewEnabled ? '博客联动风格' : (theme === 'light' ? '纯白简洁排版' : '深色简洁排版') }}</span></div>
+                <div class="pane-title"><span class="pane-live" aria-hidden="true"></span> 实时预览 <span class="pane-note">{{ theme === 'light' ? '纯白简洁排版' : '深色简洁排版' }}</span></div>
                 <span class="pane-badge preview-badge">LIVE</span>
               </div>
               <div class="preview-body" :style="{ background: previewSurfaceColor }">
@@ -777,7 +704,6 @@ onBeforeUnmount(() => {
     <PublishDialog
       :open="publishOpen"
       :doc="activeDoc"
-      :errors="metaErrors"
       :missing-images="previewOutput.missingImages"
       :zip-busy="zipBusy"
       @close="publishOpen = false"
@@ -1047,9 +973,6 @@ onBeforeUnmount(() => {
   background: var(--accent-strong);
   animation: pulse 2.8s ease-in-out infinite;
 }
-
-.live-indicator.blog-mode { color: var(--warning); }
-.live-indicator.blog-mode > span { background: var(--warning); }
 
 @keyframes pulse {
   0%, 100% { opacity: 0.45; }

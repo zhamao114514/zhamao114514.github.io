@@ -1,19 +1,19 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { exportBaseName } from '../core/article.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
   doc: { type: Object, default: null },
-  errors: { type: Object, default: () => ({}) },
   missingImages: { type: Array, default: () => [] },
   zipBusy: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['close', 'download-html', 'download-zip'])
 const dialog = ref(null)
-const errorList = computed(() => Object.values(props.errors || {}))
-const valid = computed(() => errorList.value.length === 0)
 const hasAssets = computed(() => (props.doc?.assets?.length || 0) > 0)
+const exportName = computed(() => `${exportBaseName(props.doc?.title)}.html`)
+const assetDirectory = computed(() => `${exportBaseName(props.doc?.title)}.assets/`)
 
 watch(
   () => props.open,
@@ -53,9 +53,9 @@ onBeforeUnmount(() => {
         >
           <header class="dialog-head">
             <div class="dialog-title-wrap">
-              <div class="dialog-eyebrow">PUBLISH</div>
+              <div class="dialog-eyebrow">EXPORT</div>
               <h2 id="publish-title">导出独立文档</h2>
-              <p>生成简洁白底的静态文章页，不依赖写作台、博客主题或 Vue 运行时。</p>
+              <p>生成简洁白底的静态文档，内联全部样式，不依赖写作台、站点主题或 Vue 运行时。</p>
             </div>
             <button type="button" class="btn btn-icon btn-ghost dialog-close" aria-label="关闭导出面板" data-testid="close-publish" @click="emit('close')">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
@@ -63,34 +63,19 @@ onBeforeUnmount(() => {
           </header>
 
           <div class="dialog-scroll">
-            <div v-if="!valid" class="notice notice-error" role="alert">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5M12 15.8v.2"/>
-              </svg>
-              <div>
-                <strong>导出前请先修正文章信息</strong>
-                <ul>
-                  <li v-for="message in errorList" :key="message">{{ message }}</li>
-                </ul>
-              </div>
-            </div>
-            <div v-else class="notice notice-ready">
+            <div class="notice notice-ready">
               <span class="ready-dot" aria-hidden="true"></span>
-              <span>文章信息检查通过，可以导出独立静态文档。</span>
+              <span>白底简洁排版 · 样式全部内联 · 可离线打开</span>
             </div>
 
             <div class="target-card">
               <div class="target-row">
                 <span class="target-label">文档文件</span>
-                <code class="target-value">{{ doc.slug || '…' }}.html</code>
+                <code class="target-value">{{ exportName }}</code>
               </div>
               <div class="target-row">
                 <span class="target-label">页面标题</span>
                 <span class="target-text">{{ doc.title || '未命名文章' }}</span>
-              </div>
-              <div v-if="doc.excerpt" class="target-row">
-                <span class="target-label">页面摘要</span>
-                <span class="target-text muted">{{ doc.excerpt }}</span>
               </div>
             </div>
 
@@ -98,7 +83,6 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="btn btn-primary download-main"
-                :disabled="!valid"
                 data-testid="download-html"
                 @click="emit('download-html')"
               >
@@ -111,7 +95,7 @@ onBeforeUnmount(() => {
                 v-if="hasAssets"
                 type="button"
                 class="btn btn-soft"
-                :disabled="!valid || zipBusy || missingImages.length > 0"
+                :disabled="zipBusy || missingImages.length > 0"
                 data-testid="download-zip"
                 @click="emit('download-zip')"
               >
@@ -137,8 +121,8 @@ onBeforeUnmount(() => {
                 <div class="step-number">01</div>
                 <h3>保存独立文档</h3>
                 <p>
-                  下载的 <code>{{ doc.slug || 'slug' }}.html</code> 内联了全部样式，默认白底排版，
-                  不包含博客主题、背景图或返回链接。可直接打开，也可放入任意静态站点。
+                  下载的 <code>{{ exportName }}</code> 内联了全部样式，默认白底排版，
+                  不加载外部样式或脚本。可直接打开，也可放入任意静态站点。
                 </p>
               </section>
               <section>
@@ -146,18 +130,10 @@ onBeforeUnmount(() => {
                 <h3>带上本地图片</h3>
                 <p v-if="hasAssets">
                   下载含图片 ZIP 后解压。压缩包里的 HTML 与
-                  <code>{{ doc.slug || 'slug' }}.assets/</code> 目录同级，保持这个相对位置即可正常显示图片。
+                  <code>{{ assetDirectory }}</code> 目录同级，保持这个相对位置即可正常显示图片。
                 </p>
                 <p v-else>
                   当前草稿没有插入本地图片，只需下载单个 HTML。导出的文档不会请求写作台或任何外部样式资源。
-                </p>
-              </section>
-              <section>
-                <div class="step-number">03</div>
-                <h3>自由使用与修改</h3>
-                <p>
-                  导出文件不依赖 Vue 或写作台。可以按需编辑 HTML、替换内联样式，或嵌入自己的页面。
-                  写作台不会直接修改或上传任何文件，由你自行保存与发布。
                 </p>
               </section>
             </div>
@@ -264,28 +240,11 @@ onBeforeUnmount(() => {
   height: 17px;
 }
 
-.notice strong {
-  display: block;
-  color: inherit;
-  font-weight: 620;
-}
-
-.notice ul {
-  margin: 4px 0 0;
-  padding-left: 17px;
-}
-
 .notice p {
   margin: 4px 0 0;
   color: inherit;
   opacity: 0.86;
   overflow-wrap: anywhere;
-}
-
-.notice-error {
-  border-color: var(--danger-line);
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 
 .notice-warning {
@@ -352,11 +311,6 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-.target-text.muted {
-  color: var(--muted);
-  font-size: 0.78rem;
-}
-
 .download-row {
   display: flex;
   flex-wrap: wrap;
@@ -375,7 +329,7 @@ onBeforeUnmount(() => {
 
 .steps-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-top: 20px;
 }

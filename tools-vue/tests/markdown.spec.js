@@ -57,7 +57,7 @@ const answer = 42
     const source = '![截图](images/img-demo.png)'
     const preview = renderMarkdown(source, {
       mode: 'preview',
-      slug: 'my-post',
+      assetDirectory: 'my-post.assets',
       assetUrls: new Map([['img-demo.png', 'blob:local-preview']]),
     })
     expect(preview.html).toContain('src="blob:local-preview"')
@@ -70,7 +70,7 @@ const answer = 42
 
     const exported = renderMarkdown(source, {
       mode: 'export',
-      slug: 'my-post',
+      assetDirectory: 'my-post.assets',
       assetUrls: new Set(['img-demo.png']),
     })
     expect(exported.html).toContain('src="./my-post.assets/img-demo.png"')
@@ -79,7 +79,7 @@ const answer = 42
 
     const missingExport = renderMarkdown(source, {
       mode: 'export',
-      slug: 'my-post',
+      assetDirectory: 'my-post.assets',
       assetUrls: new Set(),
     })
     expect(missingExport.missingImages).toEqual(['img-demo.png'])

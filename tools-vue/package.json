@@ -22,7 +22,6 @@
     "fflate": "^0.8.4",
     "highlight.js": "^11.13.0",
     "idb": "^8.0.4",
-    "js-yaml": "^5.6.1",
     "markdown-it": "^15.2.1",
     "markdown-it-task-lists": "^2.1.1",
     "vue": "^3.5.41"

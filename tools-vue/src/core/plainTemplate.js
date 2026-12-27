@@ -1,4 +1,4 @@
-import { escapeHtml } from './template.js'
+import { escapeHtml } from './escapeHtml.js'
 
 export const PLAIN_DOCUMENT_STYLES = `
 :root {
@@ -106,20 +106,13 @@ body {
 }
 
 .plain-title {
-  margin: 0 0 10px;
+  margin: 0;
   color: var(--doc-text);
   font-size: 32px;
   font-weight: 700;
   line-height: 1.32;
   letter-spacing: -.022em;
   overflow-wrap: anywhere;
-}
-
-.plain-meta {
-  color: var(--doc-faint);
-  font-size: 13px;
-  line-height: 1.6;
-  letter-spacing: .025em;
 }
 
 .plain-content { overflow-wrap: anywhere; }
@@ -458,20 +451,12 @@ body {
 `
 
 /**
- * Build a clean, standalone Markdown document. It has no site navigation,
- * background image, theme scripts or other dependencies on the blog.
+ * Build a clean, standalone Markdown document with inline styles only.
  */
-export function buildPlainDocumentHtml(metadata, contentHtml, options = {}) {
+export function buildPlainDocumentHtml(doc, contentHtml, options = {}) {
   const mode = options.mode || 'export'
   const theme = mode === 'preview' && options.theme === 'dark' ? 'dark' : 'light'
-  const title = String(metadata.title || '').trim() || '未命名文章'
-  const date = String(metadata.date || '').trim()
-  const category = String(metadata.category || '').trim()
-  const excerpt = String(metadata.excerpt || '').trim()
-  const metaLine = [date, category].filter(Boolean).map(escapeHtml).join(' &middot; ')
-  const description = excerpt
-    ? `\n<meta name="description" content="${escapeHtml(excerpt)}">`
-    : ''
+  const title = String(doc.title || '').trim() || '未命名文章'
   const themeAttribute = theme === 'dark' ? ' data-doc-theme="dark"' : ''
   const generator = options.generator
     ? `\n<meta name="generator" content="${escapeHtml(options.generator)}">`
@@ -483,14 +468,13 @@ export function buildPlainDocumentHtml(metadata, contentHtml, options = {}) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="${theme === 'dark' ? 'dark' : 'light'}">
-<title>${escapeHtml(title)}</title>${description}${generator}
+<title>${escapeHtml(title)}</title>${generator}
 <style>${PLAIN_DOCUMENT_STYLES}</style>
 </head>
 <body class="${mode === 'preview' ? 'preview-mode' : 'export-mode'}">
 <main class="plain-page">
   <header class="plain-header">
     <h1 class="plain-title">${escapeHtml(title)}</h1>
-    ${metaLine ? `<div class="plain-meta">${metaLine}</div>` : ''}
   </header>
 
   <article class="plain-content markdown-body">

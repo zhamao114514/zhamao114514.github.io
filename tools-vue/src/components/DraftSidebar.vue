@@ -15,7 +15,7 @@ const filteredDocs = computed(() => {
   const keyword = query.value.trim().toLowerCase()
   if (!keyword) return props.docs
   return props.docs.filter((doc) => {
-    const haystack = `${doc.title} ${doc.slug} ${doc.category} ${doc.excerpt}`.toLowerCase()
+    const haystack = `${doc.title} ${doc.markdown}`.toLowerCase()
     return haystack.includes(keyword)
   })
 })
@@ -82,7 +82,6 @@ function chooseFile(event) {
         <span class="draft-title">{{ doc.title || '未命名文章' }}</span>
         <span class="draft-sub">
           <span>{{ formatUpdated(doc.updatedAt) }}</span>
-          <span v-if="doc.category" class="draft-category">{{ doc.category }}</span>
         </span>
       </button>
 
@@ -309,17 +308,6 @@ function chooseFile(event) {
   color: var(--faint);
   font-size: 0.69rem;
   line-height: 1.3;
-}
-
-.draft-category {
-  flex: 0 1 auto;
-  max-width: 90px;
-  overflow: hidden;
-  padding: 1px 6px;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .draft-empty {

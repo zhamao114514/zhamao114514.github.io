@@ -1,89 +1,51 @@
 import { strToU8, zipSync } from 'fflate'
+import { exportBaseName } from './article.js'
 import { renderMarkdown } from './markdown.js'
 import { buildPlainDocumentHtml } from './plainTemplate.js'
-import {
-  buildArticleHtml,
-  DEFAULT_EXPORT_CONFIG,
-} from './template.js'
 
 export const GENERATOR = 'Moyouqian Markdown Writer'
 
-/**
- * Default real-time preview: a clean white Markdown document that follows the
- * workspace's light/dark choice but has no template or assets from the blog.
- */
 export function buildPreviewHtml(doc, { theme = 'light', assetUrls = new Map() } = {}) {
   const rendered = renderMarkdown(doc.markdown || '', {
     mode: 'preview',
-    slug: doc.slug || '',
     assetUrls,
   })
-  const html = buildPlainDocumentHtml(doc, rendered.html, {
-    mode: 'preview',
-    theme,
-  })
-  return { ...rendered, html }
-}
-
-/**
- * Easter-egg preview style only. This never replaces the default preview or
- * the generic, independent HTML export.
- */
-export function buildBlogPreviewHtml(doc, { background, assetUrls = new Map() } = {}) {
-  const rendered = renderMarkdown(doc.markdown || '', {
-    mode: 'preview',
-    slug: doc.slug || '',
-    assetUrls,
-  })
-  const html = buildArticleHtml(doc, rendered.html, {
-    mode: 'preview',
-    siteTitle: DEFAULT_EXPORT_CONFIG.siteTitle,
-    background: background || DEFAULT_EXPORT_CONFIG.background,
-    backHref: '#preview',
-  })
+  const html = buildPlainDocumentHtml(doc, rendered.html, { mode: 'preview', theme })
   return { ...rendered, html }
 }
 
 export function buildExportHtml(doc) {
+  const baseName = exportBaseName(doc.title)
   const assetNames = new Set((doc.assets || []).map((asset) => asset.name))
   const rendered = renderMarkdown(doc.markdown || '', {
     mode: 'export',
-    slug: doc.slug,
     assetUrls: assetNames,
-    assetDirectory: `${doc.slug}.assets`,
+    assetDirectory: `${baseName}.assets`,
   })
   const html = buildPlainDocumentHtml(doc, rendered.html, {
     mode: 'export',
     theme: 'light',
     generator: GENERATOR,
   })
-  return { ...rendered, html }
+  return { ...rendered, html, baseName }
 }
 
-/**
- * Build a self-contained distribution ZIP:
- *   <slug>.html
- *   <slug>.assets/<referenced image files>
- * Extracting it anywhere keeps the relative links inside the HTML valid.
- */
+/** A ZIP containing <title>.html and its referenced <title>.assets/ images. */
 export function buildPublishZip(doc, assetBlobs = new Map()) {
   const rendered = buildExportHtml(doc)
   const files = {
-    [`${doc.slug}.html`]: strToU8(rendered.html),
+    [`${rendered.baseName}.html`]: strToU8(rendered.html),
   }
   for (const name of rendered.usedAssets) {
     const bytes = assetBlobs.get(name)
-    if (bytes instanceof Uint8Array) {
-      files[`${doc.slug}.assets/${name}`] = bytes
-    }
+    if (bytes instanceof Uint8Array) files[`${rendered.baseName}.assets/${name}`] = bytes
   }
-  const zipped = zipSync(files, { level: 6 })
   return {
-    bytes: zipped,
+    bytes: zipSync(files, { level: 6 }),
     html: rendered.html,
     usedAssets: rendered.usedAssets,
     missingImages: rendered.missingImages,
-    filename: `${doc.slug}.zip`,
+    filename: `${rendered.baseName}.zip`,
   }
 }
 
@@ -100,9 +62,9 @@ export function downloadBlob(blob, filename) {
 }
 
 export function downloadArticleHtml(doc) {
-  const { html } = buildExportHtml(doc)
+  const { html, baseName } = buildExportHtml(doc)
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
-  const filename = `${doc.slug}.html`
+  const filename = `${baseName}.html`
   downloadBlob(blob, filename)
   return { filename, html }
 }

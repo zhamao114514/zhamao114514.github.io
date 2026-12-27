@@ -6,14 +6,13 @@ import {
 
 describe('blank initial draft', () => {
   it('opens with empty editable content instead of a tutorial article', () => {
-    const doc = createBlankDocument('2026-12-27')
+    const doc = createBlankDocument()
     expect(doc.title).toBe('未命名文章')
-    expect(doc.date).toBe('2026-12-27')
-    expect(doc.category).toBe('随笔')
-    expect(doc.excerpt).toBe('')
     expect(doc.markdown).toBe('')
     expect(doc.assets).toEqual([])
-    expect(doc.slug).toMatch(/^post-20261227-\d{4}$/)
+    expect(Object.keys(doc).sort()).toEqual([
+      'assets', 'createdAt', 'id', 'markdown', 'title', 'updatedAt',
+    ])
     expect(doc.markdown).not.toContain('开始使用 Markdown 写作台')
     expect(doc.markdown).not.toContain('示例草稿')
   })
@@ -49,6 +48,6 @@ describe('blank initial draft', () => {
     expect(isUntouchedDefaultSample({ ...untouched, markdown: '我自己的内容' })).toBe(false)
     expect(isUntouchedDefaultSample({ ...untouched, createdAt: '2026-12-28T00:00:00.000Z' })).toBe(false)
     expect(isUntouchedDefaultSample(null)).toBe(false)
-    expect(isUntouchedDefaultSample(createBlankDocument('2026-12-27'))).toBe(false)
+    expect(isUntouchedDefaultSample(createBlankDocument())).toBe(false)
   })
 })

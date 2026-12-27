@@ -73,7 +73,6 @@ const context = await browser.newContext({
   acceptDownloads: true,
   locale: 'zh-CN',
 })
-await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseUrl).origin })
 
 const errors = []
 function watch(page, label) {
@@ -116,35 +115,34 @@ await page.locator('[data-testid="markdown-editor"] .cm-content').waitFor()
 
 const previewFrame = () => page.frameLocator('[data-testid="article-preview"]')
 const previewDocument = () => page.frames().find((candidate) => candidate !== page.mainFrame())
+const frameElement = '[data-testid="article-preview"]'
+
+// First visit: no tutorial article, no metadata form, no external theme.
 assert.equal(await page.title(), 'Markdown 写作台 - 工具箱')
 assert.equal(await page.locator('h1').first().textContent(), 'Markdown 写作台')
 assert.equal(await page.locator('.draft-count').textContent(), '1')
-await previewFrame().locator('h1.plain-title').waitFor()
-assert.equal(await page.locator('[data-testid="meta-title"]').inputValue(), '未命名文章')
-assert.equal(await page.locator('[data-testid="meta-excerpt"]').inputValue(), '')
+assert.equal(await page.locator('[data-testid="doc-title"]').inputValue(), '未命名文章')
+assert.equal(await page.locator('[data-testid="doc-title"]').count(), 1)
+assert.equal(await page.locator('.meta-grid, .meta-card, [data-testid="meta-slug"], [data-testid="meta-date"], [data-testid="meta-category"], [data-testid="meta-excerpt"]').count(), 0)
 assert.equal(await page.locator('.cm-content .cm-placeholder').innerText(), '从这里开始写 Markdown…')
+await previewFrame().locator('h1.plain-title').waitFor()
 assert.equal(await previewFrame().locator('h1.plain-title').textContent(), '未命名文章')
 assert.equal(await previewFrame().locator('.plain-content *').count(), 0)
-assert.equal(await previewFrame().locator('table').count(), 0)
-assert.equal(await previewFrame().locator('.hljs-keyword').count(), 0)
-assert.equal((await page.locator('.draft-item.active .draft-title').innerText()).trim(), '未命名文章')
+assert.equal(await previewFrame().locator('.plain-meta').count(), 0)
 assert.equal(await previewFrame().locator('.article-card').count(), 0)
-assert.equal(await previewFrame().locator('.plain-page').count(), 1)
+assert.equal(await previewFrame().locator('.background').count(), 0)
 assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light')
 const initialUi = await page.locator('body').innerText()
 assert.ok(initialUi.includes('实时预览'))
-assert.ok(!initialUi.includes('开始使用 Markdown 写作台'))
-assert.ok(!initialUi.includes('示例草稿'))
-assert.ok(!initialUi.includes('常用语法一目了然'))
 assert.ok(!initialUi.includes('发布预览'))
-assert.ok(!initialUi.includes('我的博客'))
-assert.ok(!initialUi.includes('博客联动'))
+for (const removed of ['开始使用 Markdown 写作台', '示例草稿', 'Slug', '摘要', '标题同时用于', '博客', '彩蛋', '博客联动']) {
+  assert.ok(!initialUi.includes(removed), `Removed UI copy is still visible: ${removed}`)
+}
 assert.equal(await page.locator('.nav-links').count(), 0)
 assert.equal(await page.locator('a[href*="blog"]').count(), 0)
 assert.equal(await page.locator('.editor-host').evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(255, 255, 255)')
 assert.equal(await page.locator('.preview-body').evaluate((element) => getComputedStyle(element).backgroundColor), 'rgb(255, 255, 255)')
-const initialFrame = page.frames().find((candidate) => candidate !== page.mainFrame())
-const initialPreviewColors = await initialFrame.evaluate(() => ({
+const initialPreviewColors = await previewDocument().evaluate(() => ({
   html: getComputedStyle(document.documentElement).backgroundColor,
   body: getComputedStyle(document.body).backgroundColor,
   page: getComputedStyle(document.querySelector('.plain-page')).backgroundColor,
@@ -157,22 +155,17 @@ assert.deepEqual(initialPreviewColors, {
 await assertNoOverflow(page, 'desktop initial')
 await page.screenshot({ path: path.join(artifactDir, 'desktop-plain-white.png'), fullPage: true })
 
-// Edit metadata and Markdown, including unsafe raw HTML that must be sanitized.
-await page.locator('[data-testid="meta-title"]').fill('浏览器验证文章')
-await page.locator('[data-testid="meta-slug"]').fill('browser-check')
-await page.locator('[data-testid="meta-date"]').fill('2026-12-27')
-await page.locator('[data-testid="meta-category"]').fill('技术')
-await page.locator('[data-testid="meta-excerpt"]').fill('验证实时预览、草稿保存和独立文章导出。')
-
+// Edit the simple title and Markdown, including unsafe raw HTML that must be sanitized.
+await page.locator('[data-testid="doc-title"]').fill('浏览器验证文档')
 const desktopMarkdown = [
-  '# 浏览器验证文章',
+  '# 浏览器验证文档',
   '',
   '这是一段用于验证 **实时预览** 与独立导出的正文，包含 *斜体*、`inline` 和 ~~旧内容~~。',
   '',
   '## 功能清单',
   '',
   '- [x] 本地草稿',
-  '- [ ] 待发布',
+  '- [ ] 待导出',
   '',
   '| 项目 | 状态 |',
   '| --- | --- |',
@@ -190,93 +183,57 @@ const desktopMarkdown = [
 ].join('\n')
 
 await page.locator('.cm-content').click()
-await page.keyboard.press('Control+A')
 await page.keyboard.insertText(desktopMarkdown)
-await previewFrame().locator('h1.plain-title').filter({ hasText: '浏览器验证文章' }).waitFor()
-assert.equal(await previewFrame().locator('h1.plain-title').textContent(), '浏览器验证文章')
-assert.equal(await previewFrame().locator('h2').first().textContent(), '浏览器验证文章')
+await previewFrame().locator('h1.plain-title').filter({ hasText: '浏览器验证文档' }).waitFor()
+assert.equal(await previewFrame().locator('h1.plain-title').textContent(), '浏览器验证文档')
+assert.equal(await previewFrame().locator('h2').first().textContent(), '浏览器验证文档')
 assert.equal(await previewFrame().locator('table').count(), 1)
 assert.equal(await previewFrame().locator('.task-list-item').count(), 2)
 assert.ok(await previewFrame().locator('pre code.hljs.language-js .hljs-keyword').count() > 0)
 assert.equal(await previewFrame().locator('s').textContent(), '旧内容')
-const frame = page.frames().find((candidate) => candidate !== page.mainFrame())
-assert.equal(await frame.locator('script').count(), 0)
-assert.equal(await frame.locator('[onerror]').count(), 0)
-assert.equal(await frame.locator('a[href^="javascript"]').count(), 0)
+const initialFrame = page.frames().find((candidate) => candidate !== page.mainFrame())
+assert.equal(await initialFrame.locator('script').count(), 0)
+assert.equal(await initialFrame.locator('[onerror]').count(), 0)
+assert.equal(await initialFrame.locator('a[href^="javascript"]').count(), 0)
 assert.equal(await page.evaluate(() => window.__writerXss), undefined)
 assert.ok((await page.locator('.composer-stats').innerText()).includes('字'))
 await assertNoOverflow(page, 'desktop content')
 await waitSaved(page)
 
-// Theme toggle and persistence across reload.
-const initialTheme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
-assert.equal(initialTheme, 'light')
+// Theme toggle syncs source and plain preview; persisted title survives reload.
+assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light')
 await page.locator('[data-testid="theme-toggle"]').click()
-const nextTheme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
-assert.notEqual(nextTheme, initialTheme)
-assert.equal(await page.evaluate(() => localStorage.getItem('theme')), nextTheme)
+assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'dark')
+assert.equal(await page.evaluate(() => localStorage.getItem('theme')), 'dark')
 await previewFrame().locator('html[data-doc-theme="dark"]').waitFor()
 assert.equal(await previewDocument().evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(20, 21, 24)')
 assert.equal(await previewFrame().locator('.article-card').count(), 0)
 await page.screenshot({ path: path.join(artifactDir, 'desktop-dark.png'), fullPage: true })
 await page.locator('[data-testid="theme-toggle"]').click()
-assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), initialTheme)
 await previewFrame().locator('.plain-title').waitFor()
 assert.equal(await previewDocument().evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)')
 
 await page.reload({ waitUntil: 'networkidle' })
 await page.locator('[data-testid="markdown-editor"] .cm-content').waitFor()
-assert.equal(await page.locator('[data-testid="meta-title"]').inputValue(), '浏览器验证文章')
-await page.waitForFunction(
-  () => document.querySelector('.cm-content')?.innerText.includes('浏览器验证文章'),
-)
-await previewFrame().locator('h1.plain-title').filter({ hasText: '浏览器验证文章' }).waitFor()
+assert.equal(await page.locator('[data-testid="doc-title"]').inputValue(), '浏览器验证文档')
+await page.waitForFunction(() => document.querySelector('.cm-content')?.innerText.includes('浏览器验证文档'))
+await previewFrame().locator('h1.plain-title').filter({ hasText: '浏览器验证文档' }).waitFor()
 assert.equal(await page.locator('.draft-count').textContent(), '1')
 assert.equal(await page.evaluate(() => window.__writerXss), undefined)
 
-// Hidden easter egg: five consecutive clicks on the writer title toggle the
-// blog-linked live preview style. Four clicks alone must change nothing.
-const writerTitle = page.locator('[data-testid="writer-title"]')
-for (let click = 0; click < 4; click += 1) await writerTitle.click()
-await page.waitForTimeout(120)
+// The old five-click easter egg is gone: clicking the heading changes nothing.
+for (let click = 0; click < 5; click += 1) await page.locator('[data-testid="writer-title"]').click()
+await page.waitForTimeout(160)
 assert.equal(await previewFrame().locator('.plain-page').count(), 1)
 assert.equal(await previewFrame().locator('.article-card').count(), 0)
-await writerTitle.click()
-await page.locator('.toast-success').filter({ hasText: '实时预览已切换到博客联动风格' }).waitFor()
-await previewFrame().locator('.article-card').waitFor()
-assert.equal(await previewFrame().locator('.plain-page').count(), 0)
-assert.equal(await previewFrame().locator('.article-card').count(), 1)
-assert.ok((await page.locator('.live-indicator').innerText()).includes('彩蛋 · 博客联动风格'))
-assert.ok((await page.locator('.preview-pane .pane-title').innerText()).includes('实时预览'))
-assert.ok((await page.locator('.preview-pane .pane-title').innerText()).includes('博客联动风格'))
-assert.equal(await previewDocument().evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(8, 8, 10)')
-assert.equal(await previewDocument().locator('.background').count(), 1)
-await page.screenshot({ path: path.join(artifactDir, 'desktop-easter-blog.png'), fullPage: true })
-for (let click = 0; click < 5; click += 1) await writerTitle.click()
-await page.locator('.toast-success').filter({ hasText: '实时预览已恢复为独立简洁样式' }).waitFor()
-await previewFrame().locator('.plain-title').waitFor()
-assert.equal(await previewFrame().locator('.article-card').count(), 0)
-assert.equal(await previewFrame().locator('.plain-page').count(), 1)
-assert.ok((await page.locator('.live-indicator').innerText()).includes('独立文档预览'))
-assert.equal(await previewDocument().evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)')
-// A pause resets the streak: four clicks, pause, then one click is not five.
-for (let click = 0; click < 4; click += 1) await writerTitle.click()
-await page.waitForTimeout(1550)
-await writerTitle.click()
-await page.waitForTimeout(120)
-assert.equal(await previewFrame().locator('.plain-page').count(), 1)
-assert.equal(await previewFrame().locator('.article-card').count(), 0)
-await page.screenshot({ path: path.join(artifactDir, 'desktop-easter-restored.png'), fullPage: true })
+assert.equal(await previewDocument().locator('.background').count(), 0)
+assert.equal(await page.locator('.toast-success').filter({ hasText: '彩蛋' }).count(), 0)
+assert.equal(await page.locator('[data-testid="writer-title"]').getAttribute('title'), null)
 
-// Create another draft, generate its slug, and exercise toolbar formatting.
+// Create another blank draft and exercise toolbar formatting.
 await page.locator('[data-testid="new-doc"]').click()
-await page.waitForFunction(() => document.querySelector('[data-testid="meta-title"]')?.value === '未命名文章')
-assert.equal(await page.locator('.draft-count').textContent(), '2')
-await page.locator('[data-testid="meta-title"]').fill('Second Post')
-await page.locator('.slug-generate').click()
-assert.equal(await page.locator('[data-testid="meta-slug"]').inputValue(), 'second-post')
-await page.locator('[data-testid="meta-category"]').fill('学习')
-await page.locator('[data-testid="meta-excerpt"]').fill('另一篇用于验证工具栏的草稿。')
+await page.waitForFunction(() => document.querySelector('.draft-count')?.textContent.trim() === '2')
+await page.locator('[data-testid="doc-title"]').fill('Second Post')
 await page.locator('.cm-content').click()
 await page.keyboard.insertText('## 新草稿\n\n正文内容')
 await page.keyboard.press('Control+End')
@@ -292,19 +249,11 @@ await page.keyboard.press('Control+s')
 await page.locator('.toast-success').filter({ hasText: '草稿已保存' }).waitFor()
 await waitSaved(page)
 
-// Import a Markdown file with front matter.
+// Import plain Markdown: filename becomes the title; source has no YAML front matter.
 const importedSource = [
-  '---',
-  'title: 导入的笔记',
-  'slug: imported-note',
-  "date: '2026-12-26'",
-  'category: 学习',
-  'excerpt: 从本地文件导入。',
-  '---',
-  '',
   '## 导入内容',
   '',
-  '这段来自 .md 文件，支持 **YAML 文章信息**。',
+  '这段来自 .md 文件，支持 **原始 Markdown** 导入。',
   '',
   '- 第一项',
   '- 第二项',
@@ -315,16 +264,12 @@ await page.locator('[data-testid="import-input"]').setInputFiles({
   mimeType: 'text/markdown',
   buffer: Buffer.from(importedSource, 'utf8'),
 })
-await page.waitForFunction(() => document.querySelector('[data-testid="meta-title"]')?.value === '导入的笔记')
-assert.equal(await page.locator('[data-testid="meta-slug"]').inputValue(), 'imported-note')
-assert.equal(await page.locator('[data-testid="meta-date"]').inputValue(), '2026-12-26')
-assert.equal(await page.locator('[data-testid="meta-category"]').inputValue(), '学习')
+await page.waitForFunction(() => document.querySelector('[data-testid="doc-title"]')?.value === 'imported-note')
 assert.equal(await page.locator('.draft-count').textContent(), '3')
 await previewFrame().locator('h2').filter({ hasText: '导入内容' }).waitFor()
 assert.equal(await previewFrame().locator('li').count(), 2)
 await waitSaved(page)
 
-// Download the source Markdown.
 const [markdownDownload] = await Promise.all([
   page.waitForEvent('download'),
   page.locator('[data-testid="download-md"]').click(),
@@ -333,9 +278,8 @@ assert.equal(markdownDownload.suggestedFilename(), 'imported-note.md')
 const markdownPath = path.join(artifactDir, 'imported-note.md')
 await markdownDownload.saveAs(markdownPath)
 const downloadedMarkdown = await readFile(markdownPath, 'utf8')
-assert.match(downloadedMarkdown, /^---\ntitle: 导入的笔记/)
-assert.match(downloadedMarkdown, /slug: imported-note/)
-assert.match(downloadedMarkdown, /支持 \*\*YAML 文章信息\*\*/)
+assert.equal(downloadedMarkdown, importedSource)
+assert.ok(!downloadedMarkdown.startsWith('---'))
 
 // Insert a local image through the real file input.
 await page.locator('.cm-content').click()
@@ -347,30 +291,24 @@ await page.locator('.editor-shell input[type="file"]').setInputFiles({
 })
 await page.locator('.toast-success').filter({ hasText: '已插入 1 张图片' }).waitFor()
 await page.waitForFunction(() => document.querySelector('.cm-content')?.innerText.includes('images/img-'))
-const previewImage = previewFrame().locator('img[src^="blob:"]')
-await previewImage.waitFor()
+await previewFrame().locator('img[src^="blob:"]').waitFor()
 await page.waitForFunction(() => {
-  const frameElement = document.querySelector('[data-testid="article-preview"]')
-  const image = frameElement?.contentDocument?.querySelector('img[src^="blob:"]')
+  const image = document.querySelector('[data-testid="article-preview"]')?.contentDocument?.querySelector('img[src^="blob:"]')
   return Boolean(image && image.complete && image.naturalWidth > 0)
 })
 await waitSaved(page)
 
-// Export dialog: generic independent document, download HTML and ZIP, then render the real export.
+// Export dialog and downloads use the title-derived filename and impartial white template.
 await page.locator('[data-testid="open-publish"]').click()
 const dialog = page.locator('[data-testid="publish-dialog"]')
 await dialog.waitFor()
-assert.ok(await dialog.locator('.notice-ready').isVisible())
 const dialogText = await dialog.innerText()
 assert.ok(dialogText.includes('导出独立文档'))
 assert.ok(dialogText.includes('imported-note.html'))
-assert.ok(dialogText.includes('不依赖写作台、博客主题或 Vue 运行时'))
-assert.ok(!dialogText.includes('发布到博客'))
-assert.ok(!dialogText.includes('blog/articles'))
-assert.ok(!dialogText.includes('博客首页'))
-assert.ok(!dialogText.includes('我的博客'))
-assert.equal(await page.locator('[data-testid="card-snippet"]').count(), 0)
-assert.equal(await page.locator('[data-testid="copy-snippet"]').count(), 0)
+assert.equal(await dialog.locator('.notice-ready').count(), 1)
+for (const removed of ['博客', '彩蛋', 'Slug', '摘要', '文章信息', 'publish-snippet', 'card-snippet']) {
+  assert.ok(!dialogText.includes(removed), `Export dialog still mentions: ${removed}`)
+}
 
 const [htmlDownload] = await Promise.all([
   page.waitForEvent('download'),
@@ -382,24 +320,17 @@ await htmlDownload.saveAs(htmlPath)
 const exportedHtml = await readFile(htmlPath, 'utf8')
 assert.ok(exportedHtml.startsWith('<!DOCTYPE html>'))
 assert.ok(exportedHtml.includes('<html lang="zh-CN">'))
-assert.ok(exportedHtml.includes('<title>导入的笔记</title>'))
+assert.ok(exportedHtml.includes('<title>imported-note</title>'))
 assert.ok(exportedHtml.includes('<body class="export-mode">'))
-assert.ok(exportedHtml.includes('<h1 class="plain-title">导入的笔记</h1>'))
-assert.ok(exportedHtml.includes('<div class="plain-meta">2026-12-26 &middot; 学习</div>'))
+assert.ok(exportedHtml.includes('<h1 class="plain-title">imported-note</h1>'))
 assert.ok(exportedHtml.includes('<h2>导入内容</h2>'))
-assert.ok(exportedHtml.includes('<strong>YAML 文章信息</strong>'))
+assert.ok(exportedHtml.includes('<strong>原始 Markdown</strong>'))
 assert.ok(exportedHtml.includes('--doc-bg: #ffffff'))
 assert.ok(exportedHtml.includes('background: var(--doc-bg)'))
 assert.ok(exportedHtml.includes('src="./imported-note.assets/img-'))
-assert.ok(!exportedHtml.includes('<script'))
-assert.ok(!exportedHtml.includes('onerror'))
-assert.ok(!exportedHtml.includes('javascript:'))
-assert.ok(!exportedHtml.includes('博客'))
-assert.ok(!exportedHtml.includes('我的博客'))
-assert.ok(!exportedHtml.includes('背景.jpg'))
-assert.ok(!exportedHtml.includes('../index.html'))
-assert.ok(!exportedHtml.includes('article-card'))
-assert.ok(!exportedHtml.includes('assets/posts'))
+for (const forbidden of ['<script', 'onerror', 'javascript:', 'plain-meta', '博客', 'article-card', '背景.jpg', '../index.html', 'assets/posts', '2026-12']) {
+  assert.ok(!exportedHtml.includes(forbidden), `Exported HTML contains removed data: ${forbidden}`)
+}
 assert.ok(exportedHtml.includes('.task-list-item-checkbox'))
 assert.ok(exportedHtml.includes('--doc-hl-keyword'))
 
@@ -432,8 +363,8 @@ await viewer.route('https://exported.test/**', async (route) => {
   }
 })
 await viewer.goto('https://exported.test/imported-note.html', { waitUntil: 'networkidle' })
-assert.equal(await viewer.locator('h1.plain-title').textContent(), '导入的笔记')
-assert.equal(await viewer.locator('.plain-meta').textContent(), '2026-12-26 · 学习')
+assert.equal(await viewer.locator('h1.plain-title').textContent(), 'imported-note')
+assert.equal(await viewer.locator('.plain-meta').count(), 0)
 assert.equal(await viewer.locator('.plain-content img').count(), 1)
 assert.equal(await viewer.locator('.plain-content img').evaluate((image) => image.complete && image.naturalWidth > 0), true)
 assert.equal(await viewer.locator('.article-card').count(), 0)
@@ -443,7 +374,7 @@ assert.equal(await viewer.locator('script').count(), 0)
 await viewer.screenshot({ path: path.join(artifactDir, 'exported-document.png'), fullPage: true })
 await viewer.close()
 
-// Missing local images must be explained and block only the ZIP download.
+// Missing local images block only ZIP and show the plain-text warning.
 await page.locator('[data-testid="close-publish"]').click()
 await page.locator('.cm-content').click()
 await page.keyboard.press('Control+End')
@@ -459,8 +390,7 @@ assert.equal(await dialog.locator('[data-testid="download-zip"]').isDisabled(), 
 assert.equal(await dialog.locator('[data-testid="download-html"]').isEnabled(), true)
 await page.locator('[data-testid="close-publish"]').click()
 
-// Toolbox integration: the entry is searchable and opens the independent app.
-// Inside the writer, navigation only leads back to the toolbox, never the blog.
+// Toolbox integration: searchable entry opens the independent editor and only returns to toolbox.
 const directory = await context.newPage()
 watch(directory, 'directory integration')
 await directory.goto(`${baseOrigin}/tools/index.html`, { waitUntil: 'networkidle' })
@@ -470,7 +400,6 @@ assert.ok(await writerCard.isVisible())
 assert.ok((await writerCard.innerText()).includes('Markdown 写作台'))
 assert.ok(!(await writerCard.innerText()).includes('博客'))
 assert.ok((await writerCard.locator('.tag').innerText()) === 'Vue')
-assert.equal(await directory.locator('.tool-card.disabled', { hasText: 'Vue 工具集' }).count(), 0)
 await directory.locator('.cat-btn[data-cat="vue"]').click()
 await directory.locator('#search-input').fill('Markdown')
 assert.ok(await writerCard.isVisible())
@@ -486,18 +415,15 @@ assert.equal(await directory.locator('a.brand').getAttribute('href'), '../index.
 assert.equal(await directory.locator('.nav-links').count(), 0)
 assert.equal(await directory.locator('a[href*="blog"]').count(), 0)
 assert.equal(await directory.locator('a[href="../../index.html"]').count(), 0)
+assert.equal(await directory.locator('[data-testid="writer-title"]').getAttribute('title'), null)
 await Promise.all([
   directory.waitForURL('**/tools/index.html'),
   directory.locator('a.brand').click(),
 ])
 await directory.close()
 
-// Existing browser data: untouched samples from either earlier release are
-// removed, while a user-created draft is kept and opened instead.
-const migrationContext = await browser.newContext({
-  viewport: { width: 1280, height: 900 },
-  locale: 'zh-CN',
-})
+// Existing browser data: untouched samples are removed while the user's draft stays.
+const migrationContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'zh-CN' })
 const migrationPage = await migrationContext.newPage()
 watch(migrationPage, 'sample migration')
 await migrationPage.goto(`${baseOrigin}/tools/index.html`, { waitUntil: 'domcontentloaded' })
@@ -508,7 +434,7 @@ const seededDocs = [
     slug: 'markdown-writing-guide',
     date: '2026-12-27',
     category: '工具',
-    excerpt: '认识 Markdown 写作台。',
+    excerpt: '旧示例。',
     markdown: '> 这是一篇示例草稿，用来展示写作台的排版效果。可以直接修改。\n\n左侧写 Markdown，右侧会套用你博客的**真实文章模板**实时预览。',
     assets: [],
     createdAt: '2026-12-27T00:00:00.000Z',
@@ -520,7 +446,7 @@ const seededDocs = [
     slug: 'markdown-writing-guide',
     date: '2026-12-27',
     category: '工具',
-    excerpt: '认识纯白实时预览。',
+    excerpt: '白底示例。',
     markdown: '> 这是一篇示例草稿，用来展示写作台的排版效果。可以直接修改。\n\n默认采用**简洁的纯白样式**，不会加载博客主题或背景。',
     assets: [],
     createdAt: '2026-12-27T00:00:00.000Z',
@@ -529,10 +455,10 @@ const seededDocs = [
   {
     id: 'user-real-draft',
     title: '我的真实草稿',
-    slug: 'my-real-draft',
-    date: '2026-12-27',
-    category: '随笔',
-    excerpt: '用户自己写的内容。',
+    slug: 'legacy-user-slug',
+    date: '2020-01-01',
+    category: '旧分类',
+    excerpt: '旧摘要不应显示。',
     markdown: '## 我的正文\n\n这段内容必须保留。',
     assets: [],
     createdAt: '2026-12-27T08:00:00.000Z',
@@ -563,11 +489,15 @@ await migrationPage.evaluate(async (docs) => {
 }, seededDocs)
 await migrationPage.goto(baseUrl, { waitUntil: 'networkidle' })
 await migrationPage.locator('[data-testid="markdown-editor"] .cm-content').waitFor()
-await migrationPage.waitForFunction(() => document.querySelector('[data-testid="meta-title"]')?.value === '我的真实草稿')
+await migrationPage.waitForFunction(() => document.querySelector('[data-testid="doc-title"]')?.value === '我的真实草稿')
 assert.equal(await migrationPage.locator('.draft-count').textContent(), '1')
 assert.ok((await migrationPage.locator('.draft-item.active .draft-title').innerText()).includes('我的真实草稿'))
-await migrationPage.frameLocator('[data-testid="article-preview"]').locator('h2').filter({ hasText: '我的正文' }).waitFor()
-assert.equal(await migrationPage.frameLocator('[data-testid="article-preview"]').locator('.plain-content p').innerText(), '这段内容必须保留。')
+await migrationPage.frameLocator(frameElement).locator('h2').filter({ hasText: '我的正文' }).waitFor()
+assert.equal(await migrationPage.frameLocator(frameElement).locator('.plain-content p').innerText(), '这段内容必须保留。')
+const migrationUi = await migrationPage.locator('body').innerText()
+for (const removed of ['旧分类', '旧摘要不应显示', '2020-01-01', 'legacy-user-slug']) {
+  assert.ok(!migrationUi.includes(removed), `Legacy metadata should not be rendered: ${removed}`)
+}
 const storedIds = await migrationPage.evaluate(async () => {
   return await new Promise((resolve, reject) => {
     const request = indexedDB.open('moyouqian-markdown-writer')
@@ -583,7 +513,7 @@ const storedIds = await migrationPage.evaluate(async () => {
 assert.deepEqual(storedIds, ['user-real-draft'])
 await migrationContext.close()
 
-// Mobile layout: drawer, draft creation, edit/preview tabs and export dialog.
+// Mobile layout: default light/white even on a dark OS preference, drawer, tabs and export dialog.
 const mobileContext = await browser.newContext({
   viewport: { width: 390, height: 844 },
   locale: 'zh-CN',
@@ -597,6 +527,7 @@ watch(mobile, 'mobile')
 await mobile.goto(baseUrl, { waitUntil: 'networkidle' })
 await mobile.locator('[data-testid="markdown-editor"] .cm-content').waitFor()
 assert.equal(await mobile.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light')
+assert.equal(await mobile.locator('[data-testid="doc-title"]').inputValue(), '未命名文章')
 assert.equal(await mobile.locator('.editor-pane').isVisible(), true)
 assert.equal(await mobile.locator('.preview-pane').isVisible(), false)
 await assertNoOverflow(mobile, 'mobile editor')
@@ -606,22 +537,22 @@ await mobile.locator('[data-testid="open-sidebar"]').click()
 await mobile.locator('.draft-sidebar.open').waitFor()
 assert.ok(await mobile.locator('.draft-sidebar').isVisible())
 await assertNoOverflow(mobile, 'mobile drawer')
-await mobile.screenshot({ path: path.join(artifactDir, 'mobile-drafts.png') })
 await mobile.locator('[data-testid="new-doc"]').click()
-await mobile.waitForFunction(() => document.querySelector('[data-testid="meta-title"]')?.value === '未命名文章')
+await mobile.waitForFunction(() => document.querySelector('.draft-count')?.textContent.trim() === '2')
 assert.equal(await mobile.locator('.draft-sidebar').getAttribute('class'), 'draft-sidebar')
-await mobile.locator('[data-testid="meta-title"]').fill('Mobile Note')
-await mobile.locator('.slug-generate').click()
+await mobile.locator('[data-testid="doc-title"]').fill('Mobile Note')
+assert.equal(await mobile.locator('.slug-generate').count(), 0)
 await mobile.locator('.cm-content').click()
-await mobile.keyboard.insertText('## 手机端写作\n\n在窄屏下编辑，在实时预览标签中查看纯白 Markdown 效果。\n\n- 列表一\n- 列表二')
+await mobile.keyboard.insertText('## 手机端写作\n\n在实时预览标签中查看纯白 Markdown 效果。\n\n- 列表一\n- 列表二')
 await waitSaved(mobile)
 await assertNoOverflow(mobile, 'mobile editing')
 await mobile.locator('[data-mode="preview"]').click()
 assert.equal(await mobile.locator('.preview-pane').isVisible(), true)
 assert.equal(await mobile.locator('.editor-pane').isVisible(), false)
-await previewFrameOn(mobile).locator('h1.plain-title').filter({ hasText: 'Mobile Note' }).waitFor()
-await previewFrameOn(mobile).locator('h2').filter({ hasText: '手机端写作' }).waitFor()
-assert.equal(await previewFrameOn(mobile).locator('.article-card').count(), 0)
+const mobilePreview = mobile.frameLocator(frameElement)
+await mobilePreview.locator('h1.plain-title').filter({ hasText: 'Mobile Note' }).waitFor()
+await mobilePreview.locator('h2').filter({ hasText: '手机端写作' }).waitFor()
+assert.equal(await mobilePreview.locator('.article-card').count(), 0)
 const mobilePreviewFrame = mobile.frames().find((candidate) => candidate !== mobile.mainFrame())
 assert.equal(await mobilePreviewFrame.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)')
 await assertNoOverflow(mobile, 'mobile preview')
@@ -630,13 +561,11 @@ await mobile.locator('[data-testid="open-publish"]').click()
 const mobileDialog = mobile.locator('[data-testid="publish-dialog"]')
 await mobileDialog.waitFor()
 assert.ok((await mobileDialog.innerText()).includes('导出独立文档'))
-assert.ok(!(await mobileDialog.innerText()).includes('发布到博客'))
-assert.ok(!(await mobileDialog.innerText()).includes('博客首页'))
-assert.ok(!(await mobileDialog.innerText()).includes('我的博客'))
+assert.ok((await mobileDialog.innerText()).includes('mobile-note.html'))
+await mobile.waitForTimeout(350)
 const box = await mobileDialog.boundingBox()
 assert.ok(box.x >= 0 && box.x + box.width <= 390.5 && box.height <= 844)
-await assertNoOverflow(mobile, 'mobile publish dialog')
-await mobile.waitForTimeout(350)
+await assertNoOverflow(mobile, 'mobile export dialog')
 assert.equal(await mobileDialog.evaluate((element) => getComputedStyle(element.parentElement).opacity), '1')
 await mobile.screenshot({ path: path.join(artifactDir, 'mobile-publish.png') })
 await mobile.locator('[data-testid="close-publish"]').click()
@@ -647,7 +576,3 @@ await browser.close()
 if (staticServer) await new Promise((resolve) => staticServer.close(resolve))
 assert.deepEqual(errors, [], `Browser errors were reported:\n${errors.join('\n')}`)
 console.log(`E2E passed. Artifacts: ${artifactDir}`)
-
-function previewFrameOn(target) {
-  return target.frameLocator('[data-testid="article-preview"]')
-}

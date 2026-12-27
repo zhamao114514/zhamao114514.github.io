@@ -168,15 +168,14 @@ function isSafeImageSource(src) {
  * Render Markdown into a safe HTML fragment.
  *
  * - preview: managed images resolve through assetUrls (object URLs).
- * - export: managed images resolve to ./<slug>.assets/<name> beside the HTML.
+ * - export: managed images resolve to ./<assetDirectory>/<name> beside the HTML.
  * - source: keep the original images/<name> references.
  */
 export function renderMarkdown(source, options = {}) {
   const {
     mode = 'preview',
-    slug = '',
     assetUrls = new Map(),
-    assetDirectory = `${slug}.assets`,
+    assetDirectory = 'markdown-document.assets',
   } = options
   const normalized = typeof source === 'string' ? source.replace(/\r\n?/g, '\n') : ''
   const rawHtml = protectImageSources(md.render(normalized))
