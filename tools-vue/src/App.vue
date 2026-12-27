@@ -6,14 +6,11 @@ import DraftSidebar from './components/DraftSidebar.vue'
 import MarkdownEditor from './components/MarkdownEditor.vue'
 import PublishDialog from './components/PublishDialog.vue'
 import {
-  createDocument,
   createSlugCandidate,
-  localDateString,
   parseMarkdownFile,
   serializeMarkdown,
   slugifyTitle,
   validateMetadata,
-  DEFAULT_CATEGORY,
 } from './core/article.js'
 import {
   buildBlogPreviewHtml,
@@ -24,10 +21,9 @@ import {
   downloadPublishZip,
 } from './core/export.js'
 import {
-  createStarterDocument,
-  isUntouchedLegacyStarter,
-  upgradeLegacyStarter,
-} from './core/starter.js'
+  createBlankDocument,
+  isUntouchedDefaultSample,
+} from './core/blankDraft.js'
 import {
   deleteDocument,
   getAssetBlob,
@@ -278,33 +274,30 @@ async function init() {
   try {
     const loaded = await listDocuments()
     storageReady.value = true
-    if (loaded.length > 0) {
-      const refreshedIds = []
-      docs.value = loaded.map((doc) => {
-        if (!isUntouchedLegacyStarter(doc)) return doc
-        refreshedIds.push(doc.id)
-        return upgradeLegacyStarter(doc)
-      })
-      for (const id of refreshedIds) {
-        try {
-          await saveDocument(docs.value.find((doc) => doc.id === id))
-        } catch { /* keep the refreshed example in memory; edits can retry saving */ }
+    // Remove only untouched default samples left by earlier releases.
+    const remaining = []
+    for (const doc of loaded) {
+      if (isUntouchedDefaultSample(doc)) {
+        try { await deleteDocument(doc.id) } catch { /* never hide or alter user drafts */ }
+      } else {
+        remaining.push(doc)
       }
-      let remembered = ''
-      try { remembered = localStorage.getItem(ACTIVE_DOC_KEY) || '' } catch { /* ignore */ }
-      activeId.value = loaded.some((doc) => doc.id === remembered) ? remembered : loaded[0].id
-    } else {
-      const starter = createStarterDocument(localDateString())
-      await saveDocument(starter)
-      docs.value = [starter]
-      activeId.value = starter.id
     }
+    if (remaining.length === 0) {
+      const blank = createBlankDocument()
+      await saveDocument(blank)
+      remaining.push(blank)
+    }
+    docs.value = remaining
+    let remembered = ''
+    try { remembered = localStorage.getItem(ACTIVE_DOC_KEY) || '' } catch { /* ignore */ }
+    activeId.value = remaining.some((doc) => doc.id === remembered) ? remembered : remaining[0].id
     resetSaveTracking('saved')
     await loadAssetUrls(activeDoc.value)
   } catch (error) {
     storageReady.value = false
     storageError.value = `本地存储不可用：${error.message || '未知错误'}。当前只能临时编辑，请导出源文件保存内容。`
-    const fallback = createStarterDocument(localDateString())
+    const fallback = createBlankDocument()
     docs.value = [fallback]
     activeId.value = fallback.id
     resetSaveTracking('error')
@@ -361,7 +354,7 @@ async function selectDocument(id) {
 async function createNewDocument() {
   const saved = await flushSave()
   if (storageReady.value && !saved) return
-  const doc = createDocument({ title: '未命名文章', category: DEFAULT_CATEGORY })
+  const doc = createBlankDocument()
   docs.value.unshift(doc)
   activeId.value = doc.id
   editRevision = 1

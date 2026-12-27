@@ -120,14 +120,22 @@ assert.equal(await page.title(), 'Markdown 写作台 - 工具箱')
 assert.equal(await page.locator('h1').first().textContent(), 'Markdown 写作台')
 assert.equal(await page.locator('.draft-count').textContent(), '1')
 await previewFrame().locator('h1.plain-title').waitFor()
-assert.equal(await previewFrame().locator('h1.plain-title').textContent(), '开始使用 Markdown 写作台')
-assert.equal(await previewFrame().locator('table').count(), 1)
-assert.ok(await previewFrame().locator('.hljs-keyword').count() > 0)
+assert.equal(await page.locator('[data-testid="meta-title"]').inputValue(), '未命名文章')
+assert.equal(await page.locator('[data-testid="meta-excerpt"]').inputValue(), '')
+assert.equal(await page.locator('.cm-content .cm-placeholder').innerText(), '从这里开始写 Markdown…')
+assert.equal(await previewFrame().locator('h1.plain-title').textContent(), '未命名文章')
+assert.equal(await previewFrame().locator('.plain-content *').count(), 0)
+assert.equal(await previewFrame().locator('table').count(), 0)
+assert.equal(await previewFrame().locator('.hljs-keyword').count(), 0)
+assert.equal((await page.locator('.draft-item.active .draft-title').innerText()).trim(), '未命名文章')
 assert.equal(await previewFrame().locator('.article-card').count(), 0)
 assert.equal(await previewFrame().locator('.plain-page').count(), 1)
 assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light')
 const initialUi = await page.locator('body').innerText()
 assert.ok(initialUi.includes('实时预览'))
+assert.ok(!initialUi.includes('开始使用 Markdown 写作台'))
+assert.ok(!initialUi.includes('示例草稿'))
+assert.ok(!initialUi.includes('常用语法一目了然'))
 assert.ok(!initialUi.includes('发布预览'))
 assert.ok(!initialUi.includes('我的博客'))
 assert.ok(!initialUi.includes('博客联动'))
@@ -483,6 +491,97 @@ await Promise.all([
   directory.locator('a.brand').click(),
 ])
 await directory.close()
+
+// Existing browser data: untouched samples from either earlier release are
+// removed, while a user-created draft is kept and opened instead.
+const migrationContext = await browser.newContext({
+  viewport: { width: 1280, height: 900 },
+  locale: 'zh-CN',
+})
+const migrationPage = await migrationContext.newPage()
+watch(migrationPage, 'sample migration')
+await migrationPage.goto(`${baseOrigin}/tools/index.html`, { waitUntil: 'domcontentloaded' })
+const seededDocs = [
+  {
+    id: 'sample-first-release',
+    title: '开始使用 Markdown 写作台',
+    slug: 'markdown-writing-guide',
+    date: '2026-12-27',
+    category: '工具',
+    excerpt: '认识 Markdown 写作台。',
+    markdown: '> 这是一篇示例草稿，用来展示写作台的排版效果。可以直接修改。\n\n左侧写 Markdown，右侧会套用你博客的**真实文章模板**实时预览。',
+    assets: [],
+    createdAt: '2026-12-27T00:00:00.000Z',
+    updatedAt: '2026-12-27T00:00:00.000Z',
+  },
+  {
+    id: 'sample-current-release',
+    title: '开始使用 Markdown 写作台',
+    slug: 'markdown-writing-guide',
+    date: '2026-12-27',
+    category: '工具',
+    excerpt: '认识纯白实时预览。',
+    markdown: '> 这是一篇示例草稿，用来展示写作台的排版效果。可以直接修改。\n\n默认采用**简洁的纯白样式**，不会加载博客主题或背景。',
+    assets: [],
+    createdAt: '2026-12-27T00:00:00.000Z',
+    updatedAt: '2026-12-27T00:00:00.000Z',
+  },
+  {
+    id: 'user-real-draft',
+    title: '我的真实草稿',
+    slug: 'my-real-draft',
+    date: '2026-12-27',
+    category: '随笔',
+    excerpt: '用户自己写的内容。',
+    markdown: '## 我的正文\n\n这段内容必须保留。',
+    assets: [],
+    createdAt: '2026-12-27T08:00:00.000Z',
+    updatedAt: '2026-12-27T10:00:00.000Z',
+  },
+]
+await migrationPage.evaluate(async (docs) => {
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.open('moyouqian-markdown-writer', 1)
+    request.onupgradeneeded = () => {
+      const db = request.result
+      if (!db.objectStoreNames.contains('docs')) db.createObjectStore('docs', { keyPath: 'id' })
+      if (!db.objectStoreNames.contains('assets')) {
+        const assets = db.createObjectStore('assets', { keyPath: 'id' })
+        assets.createIndex('docId', 'docId', { unique: false })
+      }
+    }
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const transaction = db.transaction('docs', 'readwrite')
+      for (const doc of docs) transaction.objectStore('docs').put(doc)
+      transaction.oncomplete = () => { db.close(); resolve() }
+      transaction.onerror = () => reject(transaction.error)
+    }
+  })
+  localStorage.setItem('moyouqian-md-active-doc', 'sample-current-release')
+}, seededDocs)
+await migrationPage.goto(baseUrl, { waitUntil: 'networkidle' })
+await migrationPage.locator('[data-testid="markdown-editor"] .cm-content').waitFor()
+await migrationPage.waitForFunction(() => document.querySelector('[data-testid="meta-title"]')?.value === '我的真实草稿')
+assert.equal(await migrationPage.locator('.draft-count').textContent(), '1')
+assert.ok((await migrationPage.locator('.draft-item.active .draft-title').innerText()).includes('我的真实草稿'))
+await migrationPage.frameLocator('[data-testid="article-preview"]').locator('h2').filter({ hasText: '我的正文' }).waitFor()
+assert.equal(await migrationPage.frameLocator('[data-testid="article-preview"]').locator('.plain-content p').innerText(), '这段内容必须保留。')
+const storedIds = await migrationPage.evaluate(async () => {
+  return await new Promise((resolve, reject) => {
+    const request = indexedDB.open('moyouqian-markdown-writer')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const getAll = db.transaction('docs').objectStore('docs').getAll()
+      getAll.onerror = () => reject(getAll.error)
+      getAll.onsuccess = () => { db.close(); resolve(getAll.result.map((doc) => doc.id)) }
+    }
+  })
+})
+assert.deepEqual(storedIds, ['user-real-draft'])
+await migrationContext.close()
 
 // Mobile layout: drawer, draft creation, edit/preview tabs and export dialog.
 const mobileContext = await browser.newContext({
