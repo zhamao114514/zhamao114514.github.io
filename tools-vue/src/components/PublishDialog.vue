@@ -6,11 +6,10 @@ const props = defineProps({
   doc: { type: Object, default: null },
   errors: { type: Object, default: () => ({}) },
   missingImages: { type: Array, default: () => [] },
-  snippet: { type: String, default: '' },
   zipBusy: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['close', 'download-html', 'download-zip', 'copy-snippet'])
+const emit = defineEmits(['close', 'download-html', 'download-zip'])
 const dialog = ref(null)
 const errorList = computed(() => Object.values(props.errors || {}))
 const valid = computed(() => errorList.value.length === 0)
@@ -55,8 +54,8 @@ onBeforeUnmount(() => {
           <header class="dialog-head">
             <div class="dialog-title-wrap">
               <div class="dialog-eyebrow">PUBLISH</div>
-              <h2 id="publish-title">导出并发布到博客</h2>
-              <p>生成独立的静态文章页，不依赖写作台或 Vue 运行时。</p>
+              <h2 id="publish-title">导出独立文档</h2>
+              <p>生成简洁白底的静态文章页，不依赖写作台、博客主题或 Vue 运行时。</p>
             </div>
             <button type="button" class="btn btn-icon btn-ghost dialog-close" aria-label="关闭导出面板" data-testid="close-publish" @click="emit('close')">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
@@ -77,20 +76,20 @@ onBeforeUnmount(() => {
             </div>
             <div v-else class="notice notice-ready">
               <span class="ready-dot" aria-hidden="true"></span>
-              <span>文章信息检查通过，可以导出独立静态页。</span>
+              <span>文章信息检查通过，可以导出独立静态文档。</span>
             </div>
 
             <div class="target-card">
               <div class="target-row">
-                <span class="target-label">文章文件</span>
-                <code class="target-value">blog/articles/{{ doc.slug || '…' }}.html</code>
+                <span class="target-label">文档文件</span>
+                <code class="target-value">{{ doc.slug || '…' }}.html</code>
               </div>
               <div class="target-row">
                 <span class="target-label">页面标题</span>
-                <span class="target-text">{{ doc.title || '未命名文章' }} - 我的博客</span>
+                <span class="target-text">{{ doc.title || '未命名文章' }}</span>
               </div>
               <div v-if="doc.excerpt" class="target-row">
-                <span class="target-label">搜索摘要</span>
+                <span class="target-label">页面摘要</span>
                 <span class="target-text muted">{{ doc.excerpt }}</span>
               </div>
             </div>
@@ -136,54 +135,32 @@ onBeforeUnmount(() => {
             <div class="steps-grid">
               <section>
                 <div class="step-number">01</div>
-                <h3>保存静态文章</h3>
+                <h3>保存独立文档</h3>
                 <p>
-                  把 <code>{{ doc.slug || 'slug' }}.html</code> 放进博客的 <code>articles/</code> 目录。
-                  文章使用独立内联样式，背景指向 <code>../背景.jpg</code>。
+                  下载的 <code>{{ doc.slug || 'slug' }}.html</code> 内联了全部样式，默认白底排版，
+                  不包含博客主题、背景图或返回链接。可直接打开，也可放入任意静态站点。
                 </p>
               </section>
               <section>
                 <div class="step-number">02</div>
                 <h3>带上本地图片</h3>
                 <p v-if="hasAssets">
-                  下载含图片 ZIP，将它解压到 <code>blog/</code>。压缩包已经按
-                  <code>articles/</code> 与 <code>assets/posts/{{ doc.slug || 'slug' }}/</code> 排好目录。
+                  下载含图片 ZIP 后解压。压缩包里的 HTML 与
+                  <code>{{ doc.slug || 'slug' }}.assets/</code> 目录同级，保持这个相对位置即可正常显示图片。
                 </p>
                 <p v-else>
-                  当前草稿没有插入本地图片，只需上面下载的单个 HTML。没有图片时不需要额外目录。
+                  当前草稿没有插入本地图片，只需下载单个 HTML。导出的文档不会请求写作台或任何外部样式资源。
                 </p>
               </section>
               <section>
                 <div class="step-number">03</div>
-                <h3>更新博客首页</h3>
+                <h3>自由使用与修改</h3>
                 <p>
-                  打开 <code>blog/index.html</code>，把下面的卡片片段加入 <code>.posts</code> 列表。
-                  写作台不会直接修改你的仓库文件，复制后由你自行保存和提交。
+                  导出文件不依赖 Vue 或写作台。可以按需编辑 HTML、替换内联样式，或嵌入自己的页面。
+                  写作台不会直接修改或上传任何文件，由你自行保存与发布。
                 </p>
               </section>
             </div>
-
-            <section class="snippet-card" aria-label="首页卡片片段">
-              <div class="snippet-head">
-                <div>
-                  <h3>首页卡片片段</h3>
-                  <span>与现有博客首页相同的 post-link 结构</span>
-                </div>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="!valid"
-                  data-testid="copy-snippet"
-                  @click="emit('copy-snippet')"
-                >
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6.5a2 2 0 0 0-2-2H6.5a2 2 0 0 0-2 2V15a2 2 0 0 0 2 2H8"/>
-                  </svg>
-                  复制片段
-                </button>
-              </div>
-              <pre data-testid="card-snippet"><code>{{ snippet }}</code></pre>
-            </section>
           </div>
 
           <footer class="dialog-footer">
@@ -435,53 +412,10 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-.steps-grid code,
-.snippet-head code {
+.steps-grid code {
   color: var(--text);
   font-family: var(--mono);
   font-size: 0.92em;
-}
-
-.snippet-card {
-  margin-top: 16px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--editor-bg);
-}
-
-.snippet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 13px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
-
-.snippet-head h3 {
-  margin: 0 0 1px;
-  font-size: 0.81rem;
-  font-weight: 620;
-}
-
-.snippet-head span {
-  color: var(--faint);
-  font-size: 0.68rem;
-}
-
-.snippet-card pre {
-  max-height: 210px;
-  margin: 0;
-  padding: 13px 15px;
-  overflow: auto;
-  color: var(--text);
-  font-family: var(--mono);
-  font-size: 0.73rem;
-  line-height: 1.75;
-  tab-size: 2;
-  white-space: pre;
 }
 
 .dialog-footer {
@@ -532,7 +466,6 @@ onBeforeUnmount(() => {
   .dialog-footer > span { display: none; }
   .dialog-footer .btn { margin-left: auto; }
   .target-label { flex-basis: 57px; }
-  .snippet-head { align-items: flex-start; flex-wrap: wrap; }
   .download-main { width: 100%; }
 }
 </style>

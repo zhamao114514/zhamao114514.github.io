@@ -4,22 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light">
-    <meta name="theme-color" content="#08080a">
-    <meta name="description" content="沫友乾工具箱的本地 Markdown 写作台：实时预览博客文章样式，草稿保存在浏览器，导出独立静态 HTML。">
+    <meta name="theme-color" content="#f4f4f6">
+    <meta name="description" content="沫友乾工具箱的独立 Markdown 写作台：纯白简洁实时预览，草稿保存在浏览器，可导出独立静态 HTML 文档。">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='4' width='20' height='16' rx='4' fill='%2308080a' stroke='%233ddc84' stroke-width='1.6'/%3E%3Cpath d='M6 8.5v7M6 12l2.6-3.2L11.2 12v3.5M15 8.5v7M15 11.5l3 3.5M18 11.5l-3 3.5' fill='none' stroke='%233ddc84' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
     <title>Markdown 写作台 - 工具箱</title>
     <script>
       (function () {
         var theme = null;
         try { theme = localStorage.getItem('theme'); } catch (error) {}
-        if (theme !== 'light' && theme !== 'dark') {
-          theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-        }
+        if (theme !== 'light' && theme !== 'dark') theme = 'light';
         document.documentElement.setAttribute('data-theme', theme);
       })();
     </script>
-    <script type="module" crossorigin src="./assets/index-yKNR1So8.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CTqtPI9K.css">
+    <script type="module" crossorigin src="./assets/index-BcR3SnRI.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-D2VQxK7q.css">
   </head>
   <body>
     <div id="app"></div>

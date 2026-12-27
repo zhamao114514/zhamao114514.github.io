@@ -168,7 +168,7 @@ function isSafeImageSource(src) {
  * Render Markdown into a safe HTML fragment.
  *
  * - preview: managed images resolve through assetUrls (object URLs).
- * - export: managed images resolve to ../assets/posts/<slug>/<name>.
+ * - export: managed images resolve to ./<slug>.assets/<name> beside the HTML.
  * - source: keep the original images/<name> references.
  */
 export function renderMarkdown(source, options = {}) {
@@ -176,6 +176,7 @@ export function renderMarkdown(source, options = {}) {
     mode = 'preview',
     slug = '',
     assetUrls = new Map(),
+    assetDirectory = `${slug}.assets`,
   } = options
   const normalized = typeof source === 'string' ? source.replace(/\r\n?/g, '\n') : ''
   const rawHtml = protectImageSources(md.render(normalized))
@@ -233,7 +234,7 @@ export function renderMarkdown(source, options = {}) {
     } else if (mode === 'export') {
       if (!assetUrls.has?.(name)) missingImages.push(name)
       usedAssets.add(name)
-      image.setAttribute('final-src', `../assets/posts/${encodeURIComponent(slug)}/${encodeURIComponent(name)}`)
+      image.setAttribute('final-src', `./${assetDirectory}/${encodeURIComponent(name)}`)
       image.setAttribute('loading', 'lazy')
     } else {
       image.setAttribute('final-src', src)

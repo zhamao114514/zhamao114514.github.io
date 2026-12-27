@@ -16,14 +16,18 @@ import {
   DEFAULT_CATEGORY,
 } from './core/article.js'
 import {
+  buildBlogPreviewHtml,
   buildExportHtml,
-  buildPostCardSnippet,
   buildPreviewHtml,
   downloadArticleHtml,
   downloadBlob,
   downloadPublishZip,
 } from './core/export.js'
-import { createStarterDocument } from './core/starter.js'
+import {
+  createStarterDocument,
+  isUntouchedLegacyStarter,
+  upgradeLegacyStarter,
+} from './core/starter.js'
 import {
   deleteDocument,
   getAssetBlob,
@@ -41,6 +45,8 @@ const IMAGE_TYPES = {
   'image/avif': 'avif',
 }
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+const BLOG_STYLE_CLICK_COUNT = 5
+const BLOG_STYLE_CLICK_WINDOW = 1400
 
 const docs = ref([])
 const activeId = ref('')
@@ -56,6 +62,7 @@ const assetUrls = ref(new Map())
 const editorRef = ref(null)
 const publishOpen = ref(false)
 const zipBusy = ref(false)
+const blogPreviewEnabled = ref(false)
 const toasts = ref([])
 const currentYear = new Date().getFullYear()
 
@@ -65,18 +72,29 @@ let editRevision = 0
 let savedRevision = 0
 let previewAssetRevision = 0
 let toastId = 0
+let titleClickCount = 0
+let titleClickTimer = null
 
 const activeDoc = computed(() => docs.value.find((doc) => doc.id === activeId.value) || null)
 const metaErrors = computed(() => validateMetadata(activeDoc.value || {}))
 const previewBackgroundUrl = new URL('./preview-bg.jpg', window.location.href).href
 const previewOutput = computed(() => {
   if (!activeDoc.value) return { html: '', stats: { words: 0, minutes: 0 }, missingImages: [] }
+  if (blogPreviewEnabled.value) {
+    return buildBlogPreviewHtml(activeDoc.value, {
+      background: previewBackgroundUrl,
+      assetUrls: assetUrls.value,
+    })
+  }
   return buildPreviewHtml(activeDoc.value, {
-    background: previewBackgroundUrl,
+    theme: theme.value,
     assetUrls: assetUrls.value,
   })
 })
-const publishSnippet = computed(() => (activeDoc.value ? buildPostCardSnippet(activeDoc.value) : ''))
+const previewSurfaceColor = computed(() => {
+  if (blogPreviewEnabled.value) return '#15141c'
+  return theme.value === 'light' ? '#ffffff' : '#141518'
+})
 const saveLabel = computed(() => ({
   saved: '已保存',
   dirty: '保存草稿',
@@ -105,12 +123,38 @@ function toggleTheme() {
   theme.value = theme.value === 'light' ? 'dark' : 'light'
 }
 
-watch(theme, (value) => {
-  document.documentElement.setAttribute('data-theme', value)
-  try { localStorage.setItem('theme', value) } catch { /* storage can be unavailable */ }
-  const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', value === 'light' ? '#f4f4f6' : '#08080a')
-})
+function handleWriterTitleClick() {
+  titleClickCount += 1
+  if (titleClickTimer) clearTimeout(titleClickTimer)
+  if (titleClickCount >= BLOG_STYLE_CLICK_COUNT) {
+    titleClickCount = 0
+    titleClickTimer = null
+    blogPreviewEnabled.value = !blogPreviewEnabled.value
+    notify(
+      blogPreviewEnabled.value
+        ? '彩蛋已触发：实时预览已切换到博客联动风格。'
+        : '彩蛋已触发：实时预览已恢复为独立简洁样式。',
+      'success',
+      3200,
+    )
+    return
+  }
+  titleClickTimer = window.setTimeout(() => {
+    titleClickCount = 0
+    titleClickTimer = null
+  }, BLOG_STYLE_CLICK_WINDOW)
+}
+
+watch(
+  theme,
+  (value) => {
+    document.documentElement.setAttribute('data-theme', value)
+    try { localStorage.setItem('theme', value) } catch { /* storage can be unavailable */ }
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) meta.setAttribute('content', value === 'light' ? '#f4f4f6' : '#08080a')
+  },
+  { immediate: true },
+)
 
 watch(activeId, (id) => {
   try {
@@ -235,7 +279,17 @@ async function init() {
     const loaded = await listDocuments()
     storageReady.value = true
     if (loaded.length > 0) {
-      docs.value = loaded
+      const refreshedIds = []
+      docs.value = loaded.map((doc) => {
+        if (!isUntouchedLegacyStarter(doc)) return doc
+        refreshedIds.push(doc.id)
+        return upgradeLegacyStarter(doc)
+      })
+      for (const id of refreshedIds) {
+        try {
+          await saveDocument(docs.value.find((doc) => doc.id === id))
+        } catch { /* keep the refreshed example in memory; edits can retry saving */ }
+      }
       let remembered = ''
       try { remembered = localStorage.getItem(ACTIVE_DOC_KEY) || '' } catch { /* ignore */ }
       activeId.value = loaded.some((doc) => doc.id === remembered) ? remembered : loaded[0].id
@@ -440,7 +494,7 @@ async function handleImageFiles({ files, pos }) {
 
 function handlePreviewLink(href) {
   if (!href || href === '#preview') return
-  notify('预览中的站内链接要在发布后的博客里打开。', 'info', 2400)
+  notify('预览中的站内链接已禁用，导出文档后可正常访问。', 'info', 2800)
 }
 
 async function openPublish() {
@@ -457,7 +511,7 @@ function handleDownloadHtml() {
   }
   try {
     const { filename } = downloadArticleHtml(doc)
-    notify(`已下载 ${filename}。把它放进 blog/articles/ 即可访问。`, 'success', 4400)
+    notify(`已下载 ${filename}，可直接用浏览器打开，或放入任意静态站点。`, 'success', 4400)
   } catch (error) {
     notify(`导出 HTML 失败：${error.message || '未知错误'}`, 'error', 4600)
   }
@@ -488,40 +542,12 @@ async function handleDownloadZip() {
     }
     const result = downloadPublishZip(doc, blobs)
     if (result.missingImages.length > 0) throw new Error(`缺少图片：${result.missingImages.join('、')}`)
-    notify(`已下载 ${result.filename}，解压到 blog/ 目录即可。`, 'success', 4600)
+    notify(`已下载 ${result.filename}，解压后 HTML 与同名资源目录可直接一起使用。`, 'success', 4600)
   } catch (error) {
     notify(`打包失败：${error.message || '未知错误'}`, 'error', 5000)
   } finally {
     zipBusy.value = false
   }
-}
-
-async function copyText(text) {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch { /* try the selection-based fallback below */ }
-  }
-  const area = document.createElement('textarea')
-  area.value = text
-  area.setAttribute('readonly', '')
-  area.style.position = 'fixed'
-  area.style.opacity = '0'
-  document.body.appendChild(area)
-  area.select()
-  let copied = false
-  try { copied = document.execCommand('copy') } catch { copied = false }
-  area.remove()
-  return copied
-}
-
-async function handleCopySnippet() {
-  const doc = activeDoc.value
-  if (!doc || Object.keys(metaErrors.value).length > 0) return
-  const copied = await copyText(buildPostCardSnippet(doc))
-  if (copied) notify('首页卡片片段已复制，可粘贴进 blog/index.html。', 'success', 3400)
-  else notify('复制失败，请手动选中上方片段复制。', 'error', 3600)
 }
 
 async function saveNow() {
@@ -553,22 +579,10 @@ function handleBeforeUnload(event) {
   }
 }
 
-function handleMediaChange(event) {
-  let saved = null
-  try { saved = localStorage.getItem('theme') } catch { /* ignore */ }
-  if (saved !== 'light' && saved !== 'dark') {
-    theme.value = event.matches ? 'light' : 'dark'
-  }
-}
-
-let mediaQuery = null
-
 onMounted(() => {
   window.addEventListener('keydown', handleGlobalKeydown)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   window.addEventListener('beforeunload', handleBeforeUnload)
-  mediaQuery = window.matchMedia('(prefers-color-scheme: light)')
-  mediaQuery.addEventListener('change', handleMediaChange)
   void init()
 })
 
@@ -576,8 +590,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalKeydown)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.removeEventListener('beforeunload', handleBeforeUnload)
-  mediaQuery?.removeEventListener('change', handleMediaChange)
   if (saveTimer) clearTimeout(saveTimer)
+  if (titleClickTimer) clearTimeout(titleClickTimer)
   clearAssetUrls()
 })
 </script>
@@ -596,7 +610,7 @@ onBeforeUnmount(() => {
         >
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h11"/></svg>
         </button>
-        <a class="brand" href="../../index.html" aria-label="沫友乾的个人站">
+        <a class="brand" href="../index.html" aria-label="返回工具箱">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">沫友乾</span>
           <span class="brand-slash">/</span>
@@ -606,11 +620,6 @@ onBeforeUnmount(() => {
         </a>
       </div>
       <div class="topbar-right">
-        <nav class="nav-links" aria-label="站点导航">
-          <a href="../../index.html">首页</a>
-          <a href="../../blog/index.html">博客</a>
-          <a href="../index.html">工具箱</a>
-        </nav>
         <button
           type="button"
           class="btn btn-icon btn-ghost theme-toggle"
@@ -628,8 +637,8 @@ onBeforeUnmount(() => {
     <section class="hero-row">
       <div class="hero-copy">
         <div class="eyebrow">Local-first Markdown studio</div>
-        <h1>Markdown 写作台</h1>
-        <p>写下内容，实时预览你的博客文章模板。草稿与图片只保存在当前浏览器，导出时生成独立的静态 HTML。</p>
+        <h1 class="writer-title" data-testid="writer-title" @click="handleWriterTitleClick">Markdown 写作台</h1>
+        <p>专注写作、实时预览与独立导出。草稿与图片只保存在当前浏览器，默认使用简洁的纯白 Markdown 预览。</p>
       </div>
       <div class="hero-actions">
         <button type="button" class="btn save-button" :class="{ saving: saveState === 'saving' }" data-testid="save-now" @click="saveNow">
@@ -699,7 +708,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <div class="composer-meta">
-              <span class="live-indicator"><span aria-hidden="true"></span>实时预览</span>
+              <span class="live-indicator" :class="{ 'blog-mode': blogPreviewEnabled }"><span aria-hidden="true"></span>{{ blogPreviewEnabled ? '彩蛋 · 博客联动风格' : '独立文档预览' }}</span>
               <span class="composer-stats">{{ statsLabel }}</span>
             </div>
           </div>
@@ -721,12 +730,12 @@ onBeforeUnmount(() => {
               />
             </section>
 
-            <section class="pane preview-pane" aria-label="文章发布预览">
+            <section class="pane preview-pane" aria-label="实时预览">
               <div class="pane-head">
-                <div class="pane-title"><span class="pane-live" aria-hidden="true"></span> 发布预览 <span class="pane-note">独立文章模板</span></div>
-                <span class="pane-badge preview-badge">HTML</span>
+                <div class="pane-title"><span class="pane-live" aria-hidden="true"></span> 实时预览 <span class="pane-note">{{ blogPreviewEnabled ? '博客联动风格' : (theme === 'light' ? '纯白简洁排版' : '深色简洁排版') }}</span></div>
+                <span class="pane-badge preview-badge">LIVE</span>
               </div>
-              <div class="preview-body">
+              <div class="preview-body" :style="{ background: previewSurfaceColor }">
                 <ArticlePreview :html="previewOutput.html" @preview-link="handlePreviewLink" />
               </div>
             </section>
@@ -777,12 +786,10 @@ onBeforeUnmount(() => {
       :doc="activeDoc"
       :errors="metaErrors"
       :missing-images="previewOutput.missingImages"
-      :snippet="publishSnippet"
       :zip-busy="zipBusy"
       @close="publishOpen = false"
       @download-html="handleDownloadHtml"
       @download-zip="handleDownloadZip"
-      @copy-snippet="handleCopySnippet"
     />
 
     <div class="toast-region" aria-live="polite" aria-atomic="false">
@@ -862,36 +869,6 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
 }
 
-.nav-links {
-  display: flex;
-  align-items: center;
-  gap: 25px;
-}
-
-.nav-links a {
-  position: relative;
-  color: var(--muted);
-  font-size: 0.84rem;
-  text-decoration: none;
-  transition: color 0.22s var(--ease);
-}
-
-.nav-links a::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -5px;
-  height: 1px;
-  background: currentColor;
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.25s var(--ease);
-}
-
-.nav-links a:hover { color: var(--text); }
-.nav-links a:hover::after { transform: scaleX(1); }
-
 .theme-toggle { color: var(--muted); }
 
 .hero-row {
@@ -919,6 +896,13 @@ onBeforeUnmount(() => {
   font-weight: 680;
   letter-spacing: -0.025em;
   line-height: 1.15;
+}
+
+.writer-title {
+  align-self: flex-start;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .hero-copy p {
@@ -1071,6 +1055,9 @@ onBeforeUnmount(() => {
   animation: pulse 2.8s ease-in-out infinite;
 }
 
+.live-indicator.blog-mode { color: var(--warning); }
+.live-indicator.blog-mode > span { background: var(--warning); }
+
 @keyframes pulse {
   0%, 100% { opacity: 0.45; }
   50% { opacity: 1; }
@@ -1149,7 +1136,7 @@ onBeforeUnmount(() => {
 .preview-badge { color: var(--accent); border-color: var(--accent-line); }
 
 .editor-pane :deep(.editor-shell) { flex: 1; min-height: 0; }
-.preview-body { flex: 1; min-height: 0; background: #15141c; }
+.preview-body { flex: 1; min-height: 0; background: var(--editor-bg); }
 
 .studio.mode-edit .panes,
 .studio.mode-preview .panes { grid-template-columns: minmax(0, 1fr); }
@@ -1335,8 +1322,6 @@ onBeforeUnmount(() => {
   .brand-muted, .brand-current { display: none; }
   .brand-name + .brand-slash { display: none; }
   .topbar-right { gap: 10px; }
-  .nav-links { gap: 14px; }
-  .nav-links a { font-size: 0.8rem; }
   .hero-row { flex-direction: column; align-items: stretch; gap: 16px; padding: 22px 0 17px; }
   .hero-copy p { font-size: 0.84rem; }
   .hero-actions { width: 100%; }

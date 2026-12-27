@@ -1,14 +1,35 @@
 import { strToU8, zipSync } from 'fflate'
 import { renderMarkdown } from './markdown.js'
+import { buildPlainDocumentHtml } from './plainTemplate.js'
 import {
   buildArticleHtml,
   DEFAULT_EXPORT_CONFIG,
-  escapeHtml,
 } from './template.js'
 
 export const GENERATOR = 'Moyouqian Markdown Writer'
 
-export function buildPreviewHtml(doc, { background, assetUrls = new Map() } = {}) {
+/**
+ * Default real-time preview: a clean white Markdown document that follows the
+ * workspace's light/dark choice but has no template or assets from the blog.
+ */
+export function buildPreviewHtml(doc, { theme = 'light', assetUrls = new Map() } = {}) {
+  const rendered = renderMarkdown(doc.markdown || '', {
+    mode: 'preview',
+    slug: doc.slug || '',
+    assetUrls,
+  })
+  const html = buildPlainDocumentHtml(doc, rendered.html, {
+    mode: 'preview',
+    theme,
+  })
+  return { ...rendered, html }
+}
+
+/**
+ * Easter-egg preview style only. This never replaces the default preview or
+ * the generic, independent HTML export.
+ */
+export function buildBlogPreviewHtml(doc, { background, assetUrls = new Map() } = {}) {
   const rendered = renderMarkdown(doc.markdown || '', {
     mode: 'preview',
     slug: doc.slug || '',
@@ -29,30 +50,31 @@ export function buildExportHtml(doc) {
     mode: 'export',
     slug: doc.slug,
     assetUrls: assetNames,
+    assetDirectory: `${doc.slug}.assets`,
   })
-  const html = buildArticleHtml(doc, rendered.html, {
+  const html = buildPlainDocumentHtml(doc, rendered.html, {
     mode: 'export',
-    ...DEFAULT_EXPORT_CONFIG,
+    theme: 'light',
     generator: GENERATOR,
   })
   return { ...rendered, html }
 }
 
 /**
- * Build a blog-ready ZIP:
- *   articles/<slug>.html
- *   assets/posts/<slug>/<image files>
- * Extracting it at the blog/ directory produces the relative paths in the HTML.
+ * Build a self-contained distribution ZIP:
+ *   <slug>.html
+ *   <slug>.assets/<referenced image files>
+ * Extracting it anywhere keeps the relative links inside the HTML valid.
  */
 export function buildPublishZip(doc, assetBlobs = new Map()) {
   const rendered = buildExportHtml(doc)
   const files = {
-    [`articles/${doc.slug}.html`]: strToU8(rendered.html),
+    [`${doc.slug}.html`]: strToU8(rendered.html),
   }
   for (const name of rendered.usedAssets) {
     const bytes = assetBlobs.get(name)
     if (bytes instanceof Uint8Array) {
-      files[`assets/posts/${doc.slug}/${name}`] = bytes
+      files[`${doc.slug}.assets/${name}`] = bytes
     }
   }
   const zipped = zipSync(files, { level: 6 })
@@ -63,20 +85,6 @@ export function buildPublishZip(doc, assetBlobs = new Map()) {
     missingImages: rendered.missingImages,
     filename: `${doc.slug}.zip`,
   }
-}
-
-export function buildPostCardSnippet(doc) {
-  const title = escapeHtml(doc.title?.trim() || '未命名文章')
-  const href = `articles/${escapeHtml(doc.slug)}.html`
-  const meta = [doc.date, doc.category].filter(Boolean).map(escapeHtml).join(' &middot; ')
-  const excerpt = escapeHtml(doc.excerpt?.trim() || '在这里填写文章摘要。')
-  return `<a class="post-link" href="${href}">
-  <article class="post-card">
-    <h2 class="post-title">${title}</h2>
-    <div class="post-meta">${meta}</div>
-    <p class="post-excerpt">${excerpt}</p>
-  </article>
-</a>`
 }
 
 export function downloadBlob(blob, filename) {

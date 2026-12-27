@@ -73,7 +73,7 @@ const answer = 42
       slug: 'my-post',
       assetUrls: new Set(['img-demo.png']),
     })
-    expect(exported.html).toContain('src="../assets/posts/my-post/img-demo.png"')
+    expect(exported.html).toContain('src="./my-post.assets/img-demo.png"')
     expect(exported.usedAssets).toEqual(['img-demo.png'])
     expect(exported.missingImages).toEqual([])
 

@@ -44,6 +44,6 @@ function handleLoad() {
   height: 100%;
   min-height: 480px;
   border: 0;
-  background: #15141c;
+  background: transparent;
 }
 </style>

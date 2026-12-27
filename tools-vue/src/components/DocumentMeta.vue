@@ -105,13 +105,13 @@ const emit = defineEmits([
       </div>
 
       <div class="field excerpt-field">
-        <label for="meta-excerpt">摘要 <span>可选 · 用于首页卡片</span></label>
+        <label for="meta-excerpt">摘要 <span>可选 · 页面描述</span></label>
         <input
           id="meta-excerpt"
           :value="excerpt"
           type="text"
           maxlength="300"
-          placeholder="用一两句话介绍这篇文章…"
+          placeholder="用一两句话概括这篇文章…"
           autocomplete="off"
           data-testid="meta-excerpt"
           @input="emit('update:excerpt', $event.target.value)"
