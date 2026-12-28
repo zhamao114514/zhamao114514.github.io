@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { strFromU8, unzipSync } from 'fflate'
-import { buildExportHtml, buildPreviewHtml, buildPublishZip } from '../src/core/export.js'
+import {
+  buildExportHtml,
+  buildMarkdownExport,
+  buildMarkdownZip,
+  buildPreviewHtml,
+  buildPublishZip,
+} from '../src/core/export.js'
 import { createDocument } from '../src/core/article.js'
 
 function sampleDoc(overrides = {}) {
@@ -103,5 +109,146 @@ describe('lightweight standalone document export', () => {
     expect(zipped.missingImages).toEqual(['absent.png'])
     expect(zipped.filename).toBe('markdown-document.zip')
     expect(Object.keys(unzipSync(zipped.bytes))).toEqual(['markdown-document.html'])
+  })
+
+  it('exports HTML without images or with Base64 embedded local images', () => {
+    const doc = sampleDoc({
+      title: 'Image Modes',
+      markdown: [
+        '# 标题',
+        '',
+        '![图一](images/img-one.png)',
+        '',
+        '![图二](images/img-two.png)',
+        '',
+        '正文保留，远程图也保留。',
+        '',
+        '![远程](https://example.com/remote.png)',
+      ].join('\n'),
+      assets: [
+        { id: 'one', name: 'img-one.png', type: 'image/png', size: 3 },
+        { id: 'two', name: 'img-two.png', type: 'image/png', size: 4 },
+      ],
+    })
+    const dataOne = 'data:image/png;base64,AQID'
+    const dataTwo = 'data:image/png;base64,BAUG'
+
+    const omitted = buildExportHtml(doc, { imageMode: 'omit' })
+    expect(omitted.html).not.toContain('<img')
+    expect(omitted.html).not.toContain('img-one')
+    expect(omitted.html).not.toContain('img-two')
+    expect(omitted.html).not.toContain('remote.png')
+    expect(omitted.html).toContain('正文保留，远程图也保留。')
+    expect(omitted.html).not.toContain('<p></p>')
+    expect(omitted.usedAssets).toEqual([])
+    expect(omitted.missingImages).toEqual([])
+    expect(omitted.html).not.toContain('source-start')
+
+    const embedded = buildExportHtml(doc, {
+      imageMode: 'embed',
+      assetDataUrls: new Map([['img-one.png', dataOne], ['img-two.png', dataTwo]]),
+    })
+    expect(embedded.html).toContain(`src="${dataOne}"`)
+    expect(embedded.html).toContain(`src="${dataTwo}"`)
+    expect(embedded.html).toContain('src="https://example.com/remote.png"')
+    expect(embedded.usedAssets).toEqual(['img-one.png', 'img-two.png'])
+    expect(embedded.missingImages).toEqual([])
+    expect(embedded.html).not.toContain('Image Modes.assets')
+    expect(embedded.html).not.toContain('source-start')
+
+    const partial = buildExportHtml(doc, {
+      imageMode: 'embed',
+      assetDataUrls: new Map([['img-one.png', dataOne]]),
+    })
+    expect(partial.html).toContain(`src="${dataOne}"`)
+    expect(partial.html).not.toContain('img-two.png')
+    expect(partial.usedAssets).toEqual(['img-one.png'])
+    expect(partial.missingImages).toEqual(['img-two.png'])
+  })
+
+  it('exports Markdown in original, image-free and Base64 modes without touching code', () => {
+    const markdown = [
+      '# 标题',
+      '',
+      '![图一](images/img-one.png "图片标题")',
+      '',
+      '行内示例 `![代码内](images/img-one.png)` 应保留。',
+      '',
+      '```md',
+      '![围栏代码](images/img-one.png)',
+      '```',
+      '',
+      '![远程](https://example.com/remote.png)',
+      '',
+      '![未使用的缺图](images/missing.png)',
+    ].join('\n')
+    const doc = sampleDoc({
+      title: 'Markdown 导出测试',
+      markdown,
+      assets: [
+        { id: 'one', name: 'img-one.png', type: 'image/png', size: 3 },
+        { id: 'unused', name: 'unused.png', type: 'image/png', size: 3 },
+      ],
+    })
+
+    const original = buildMarkdownExport(doc)
+    expect(original.filename).toBe('markdown-导出测试.md')
+    expect(original.content).toBe(markdown)
+    expect(original.usedAssets).toEqual(['img-one.png', 'missing.png'])
+    expect(original.missingImages).toEqual([])
+
+    const omitted = buildMarkdownExport(doc, { imageMode: 'omit' })
+    expect(omitted.content).not.toContain('![图一]')
+    expect(omitted.content).not.toContain('https://example.com/remote.png')
+    expect(omitted.content).not.toContain('![未使用的缺图]')
+    expect(omitted.content).toContain('`![代码内](images/img-one.png)`')
+    expect(omitted.content).toContain('```md\n![围栏代码](images/img-one.png)\n```')
+    expect(omitted.usedAssets).toEqual([])
+    expect(omitted.missingImages).toEqual([])
+
+    const embedded = buildMarkdownExport(doc, {
+      imageMode: 'embed',
+      assetDataUrls: new Map([['img-one.png', 'data:image/png;base64,AQID']]),
+    })
+    expect(embedded.content).toContain('![图一](data:image/png;base64,AQID)')
+    expect(embedded.content).toContain('![远程](https://example.com/remote.png)')
+    expect(embedded.content).toContain('`![代码内](images/img-one.png)`')
+    expect(embedded.content).toContain('![围栏代码](images/img-one.png)')
+    expect(embedded.content).toContain('![未使用的缺图](images/missing.png)')
+    expect(embedded.usedAssets).toEqual(['img-one.png'])
+    expect(embedded.missingImages).toEqual(['missing.png'])
+  })
+
+  it('packs Markdown with only its referenced images and reports missing blobs', () => {
+    const doc = sampleDoc({
+      title: 'Markdown Pack',
+      markdown: '正文\n\n![一](images/img-one.png)\n\n![二](images/img-two.png)',
+      assets: [
+        { id: 'one', name: 'img-one.png', type: 'image/png', size: 3 },
+        { id: 'two', name: 'img-two.png', type: 'image/png', size: 3 },
+        { id: 'unused', name: 'unused.png', type: 'image/png', size: 3 },
+      ],
+    })
+    const packed = buildMarkdownZip(doc, new Map([
+      ['img-one.png', new Uint8Array([1, 2, 3])],
+      ['img-two.png', new Uint8Array([4, 5, 6])],
+      ['unused.png', new Uint8Array([7, 8, 9])],
+    ]))
+    const files = unzipSync(packed.bytes)
+    expect(packed.filename).toBe('markdown-pack.zip')
+    expect(Object.keys(files).sort()).toEqual([
+      'images/img-one.png',
+      'images/img-two.png',
+      'markdown-pack.md',
+    ])
+    expect(strFromU8(files['markdown-pack.md'])).toBe(packed.markdown)
+    expect(packed.markdown).toContain('![一](images/img-one.png)')
+    expect(packed.missingImages).toEqual([])
+
+    const incomplete = buildMarkdownZip(doc, new Map([
+      ['img-one.png', new Uint8Array([1, 2, 3])],
+    ]))
+    expect(Object.keys(unzipSync(incomplete.bytes)).sort()).toEqual(['images/img-one.png', 'markdown-pack.md'])
+    expect(incomplete.missingImages).toEqual(['img-two.png'])
   })
 })

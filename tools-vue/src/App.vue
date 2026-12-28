@@ -8,9 +8,10 @@ import PublishDialog from './components/PublishDialog.vue'
 import { exportBaseName, parseMarkdownFile, serializeMarkdown } from './core/article.js'
 import {
   buildExportHtml,
+  buildMarkdownExport,
   buildPreviewHtml,
-  downloadArticleHtml,
   downloadBlob,
+  downloadMarkdownZip,
   downloadPublishZip,
 } from './core/export.js'
 import {
@@ -49,7 +50,7 @@ const assetUrls = ref(new Map())
 const editorRef = ref(null)
 const previewRef = ref(null)
 const publishOpen = ref(false)
-const zipBusy = ref(false)
+const exportBusy = ref(false)
 const syncScroll = ref(true)
 const highlightEnabled = ref(false)
 const isMaximized = ref(false)
@@ -72,6 +73,10 @@ const previewOutput = computed(() => {
   })
 })
 const previewSurfaceColor = computed(() => (theme.value === 'light' ? '#ffffff' : '#141518'))
+const localImageCount = computed(() => {
+  const output = previewOutput.value
+  return (output.usedAssets?.length || 0) + (output.missingImages?.length || 0)
+})
 const saveLabel = computed(() => ({
   saved: '已保存',
   dirty: '保存草稿',
@@ -498,43 +503,109 @@ async function openPublish() {
   publishOpen.value = true
 }
 
-function handleDownloadHtml() {
-  const doc = activeDoc.value
-  if (!doc) return
-  try {
-    const { filename } = downloadArticleHtml(doc)
-    notify(`已下载 ${filename}，可直接用浏览器打开，或放入任意静态站点。`, 'success', 4400)
-  } catch (error) {
-    notify(`导出 HTML 失败：${error.message || '未知错误'}`, 'error', 4600)
-  }
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error || new Error('无法读取图片数据'))
+    reader.readAsDataURL(blob)
+  })
 }
 
-async function handleDownloadZip() {
-  const doc = activeDoc.value
-  if (!doc || zipBusy.value) return
-  if (previewOutput.value.missingImages.length > 0) {
-    notify('有引用的图片未保存在草稿中，请先补全图片再下载发布包。', 'error', 4600)
+async function loadAssetDataUrls(doc) {
+  const dataUrls = new Map()
+  if (!doc.assets?.length) return dataUrls
+  if (!storageReady.value) throw new Error('本地存储不可用，无法读取图片附件')
+  for (const asset of doc.assets) {
+    try {
+      const blob = await getAssetBlob(asset.id)
+      if (blob) dataUrls.set(asset.name, await blobToDataUrl(blob))
+    } catch { /* missing blobs are reported by the exporter below */ }
+  }
+  return dataUrls
+}
+
+async function loadReferencedAssetBytes(doc, neededNames) {
+  const blobs = new Map()
+  if (neededNames.length === 0) return blobs
+  if (!storageReady.value) throw new Error('本地存储不可用，无法读取图片附件')
+  for (const name of neededNames) {
+    const asset = doc.assets.find((item) => item.name === name)
+    if (!asset) throw new Error(`找不到图片 ${name} 的附件记录`)
+    const blob = await getAssetBlob(asset.id)
+    if (!blob) throw new Error(`图片 ${name} 的数据不在浏览器中`)
+    blobs.set(name, new Uint8Array(await blob.arrayBuffer()))
+  }
+  return blobs
+}
+
+function finishDownload(filename, blob, message) {
+  downloadBlob(blob, filename)
+  notify(message, 'success', 4800)
+}
+
+async function exportMarkdownDocument(doc, imageMode) {
+  if (imageMode === 'zip') {
+    const planned = buildMarkdownExport(doc, { imageMode: 'external' })
+    const blobs = await loadReferencedAssetBytes(doc, planned.usedAssets)
+    const result = downloadMarkdownZip(doc, blobs)
+    if (result.missingImages.length > 0) throw new Error(`缺少图片：${result.missingImages.join('、')}`)
+    notify(`已下载 ${result.filename}，解压后包含 Markdown 与 images/ 图片目录。`, 'success', 4800)
     return
   }
-  zipBusy.value = true
-  try {
-    if (!storageReady.value) throw new Error('本地存储不可用，无法读取图片附件')
-    const needed = buildExportHtml(doc).usedAssets
-    const blobs = new Map()
-    for (const name of needed) {
-      const asset = doc.assets.find((item) => item.name === name)
-      if (!asset) throw new Error(`找不到图片 ${name} 的附件记录`)
-      const blob = await getAssetBlob(asset.id)
-      if (!blob) throw new Error(`图片 ${name} 的数据不在浏览器中`)
-      blobs.set(name, new Uint8Array(await blob.arrayBuffer()))
-    }
+  const options = imageMode === 'none'
+    ? { imageMode: 'omit' }
+    : { imageMode: 'embed', assetDataUrls: await loadAssetDataUrls(doc) }
+  const result = buildMarkdownExport(doc, options)
+  if (result.missingImages.length > 0) throw new Error(`缺少图片：${result.missingImages.join('、')}`)
+  const messages = {
+    none: `${result.filename} 已导出为不带图片的 Markdown 版本。`,
+    embed: `${result.filename} 已导出，本地图片已用 Base64 内嵌到文件中。`,
+  }
+  finishDownload(result.filename, new Blob([result.content], { type: 'text/markdown;charset=utf-8' }), messages[imageMode])
+}
+
+async function exportHtmlDocument(doc, imageMode) {
+  if (imageMode === 'zip') {
+    const planned = buildExportHtml(doc, { imageMode: 'external' })
+    const blobs = await loadReferencedAssetBytes(doc, planned.usedAssets)
     const result = downloadPublishZip(doc, blobs)
     if (result.missingImages.length > 0) throw new Error(`缺少图片：${result.missingImages.join('、')}`)
-    notify(`已下载 ${result.filename}，解压后 HTML 与同名资源目录可直接一起使用。`, 'success', 4600)
+    notify(`已下载 ${result.filename}，解压后 HTML 与同名资源目录可直接一起使用。`, 'success', 4800)
+    return
+  }
+  const options = imageMode === 'none'
+    ? { imageMode: 'omit' }
+    : { imageMode: 'embed', assetDataUrls: await loadAssetDataUrls(doc) }
+  const result = buildExportHtml(doc, options)
+  if (result.missingImages.length > 0) throw new Error(`缺少图片：${result.missingImages.join('、')}`)
+  const filename = `${result.baseName}.html`
+  const messages = {
+    none: `${filename} 已导出为不带图片的 HTML 版本。`,
+    embed: `${filename} 已导出，本地图片已用 Base64 内嵌到单个 HTML 文件中。`,
+  }
+  finishDownload(filename, new Blob([result.html], { type: 'text/html;charset=utf-8' }), messages[imageMode])
+}
+
+async function exportPdfDocument(doc) {
+  const { createDocumentPdf } = await import('./core/pdfExport.js')
+  const assetDataUrls = await loadAssetDataUrls(doc)
+  const { blob, filename, pages } = await createDocumentPdf(doc, { assetDataUrls })
+  finishDownload(filename, blob, `${filename} 已导出（A4 · ${pages} 页）。`)
+}
+
+async function handleExport({ format, imageMode }) {
+  const doc = activeDoc.value
+  if (!doc || exportBusy.value) return
+  exportBusy.value = true
+  try {
+    if (format === 'pdf') await exportPdfDocument(doc)
+    else if (format === 'markdown') await exportMarkdownDocument(doc, imageMode)
+    else await exportHtmlDocument(doc, imageMode)
   } catch (error) {
-    notify(`打包失败：${error.message || '未知错误'}`, 'error', 5000)
+    notify(`导出 ${format.toUpperCase()} 失败：${error.message || '未知错误'}`, 'error', 5600)
   } finally {
-    zipBusy.value = false
+    exportBusy.value = false
   }
 }
 
@@ -815,10 +886,10 @@ onBeforeUnmount(() => {
       :open="publishOpen"
       :doc="activeDoc"
       :missing-images="previewOutput.missingImages"
-      :zip-busy="zipBusy"
+      :local-image-count="localImageCount"
+      :export-busy="exportBusy"
       @close="publishOpen = false"
-      @download-html="handleDownloadHtml"
-      @download-zip="handleDownloadZip"
+      @export="handleExport"
     />
 
     <div class="toast-region" aria-live="polite" aria-atomic="false">

@@ -152,7 +152,7 @@ export function getTextStats(text) {
   }
 }
 
-function imageRefFromSource(src) {
+export function imageRefFromSource(src) {
   if (typeof src !== 'string' || !src.startsWith(IMAGE_REF_PREFIX)) return null
   const name = src.slice(IMAGE_REF_PREFIX.length)
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || name.includes('..')) return null
@@ -200,6 +200,8 @@ function isSafeImageSource(src) {
  * Render Markdown into a safe HTML fragment.
  *
  * - preview: managed images resolve through assetUrls (object URLs).
+ * - embed: managed images resolve through assetDataUrls (Base64 data URIs).
+ * - omit: every image is removed, leaving only the surrounding text.
  * - export: managed images resolve to ./<assetDirectory>/<name> beside the HTML.
  * - source: keep the original images/<name> references.
  */
@@ -207,6 +209,7 @@ export function renderMarkdown(source, options = {}) {
   const {
     mode = 'preview',
     assetUrls = new Map(),
+    assetDataUrls = new Map(),
     assetDirectory = 'markdown-document.assets',
   } = options
   const normalized = typeof source === 'string' ? source.replace(/\r\n?/g, '\n') : ''
@@ -237,6 +240,10 @@ export function renderMarkdown(source, options = {}) {
   const usedAssets = new Set()
 
   for (const image of Array.from(container.querySelectorAll('img'))) {
+    if (mode === 'omit') {
+      image.remove()
+      continue
+    }
     const src = image.getAttribute('local-src') || ''
     image.removeAttribute('local-src')
     if (!src) {
@@ -275,8 +282,25 @@ export function renderMarkdown(source, options = {}) {
       usedAssets.add(name)
       image.setAttribute('final-src', `./${assetDirectory}/${encodeURIComponent(name)}`)
       image.setAttribute('loading', 'lazy')
+    } else if (mode === 'embed') {
+      const dataUrl = assetDataUrls.get?.(name)
+      if (dataUrl) {
+        image.setAttribute('final-src', dataUrl)
+        usedAssets.add(name)
+      } else {
+        missingImages.push(name)
+        image.remove()
+      }
     } else {
       image.setAttribute('final-src', src)
+    }
+  }
+
+  if (mode === 'omit') {
+    for (const element of Array.from(container.querySelectorAll('p, figure, a'))) {
+      if (!element.textContent.trim() && !element.querySelector('img, input, br, hr, table, pre, blockquote')) {
+        element.remove()
+      }
     }
   }
 

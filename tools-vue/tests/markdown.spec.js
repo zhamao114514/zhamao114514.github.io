@@ -151,4 +151,48 @@ const answer = 42
     expect(exported.html).not.toContain('source-start')
     expect(exported.html).not.toContain('source-end')
   })
+
+  it('removes images in omit mode and embeds local images in embed mode', () => {
+    const source = [
+      '开头文字',
+      '',
+      '![本地图](images/pic.png)',
+      '',
+      '<p>保留文字 <img src="https://example.com/raw.png" alt="raw"></p>',
+      '',
+      '![远程图](https://example.com/remote.png)',
+      '',
+      '段尾文字。',
+    ].join('\n')
+    const omitted = renderMarkdown(source, { mode: 'omit' })
+    expect(omitted.html).not.toContain('<img')
+    expect(omitted.html).not.toContain('pic.png')
+    expect(omitted.html).not.toContain('remote.png')
+    expect(omitted.html).toContain('开头文字')
+    expect(omitted.html).toContain('保留文字')
+    expect(omitted.html).toContain('段尾文字。')
+    expect(omitted.html).not.toContain('<p></p>')
+    expect(omitted.usedAssets).toEqual([])
+    expect(omitted.missingImages).toEqual([])
+
+    const dataUrl = 'data:image/png;base64,AQID'
+    const embedded = renderMarkdown(source, {
+      mode: 'embed',
+      assetDataUrls: new Map([['pic.png', dataUrl]]),
+    })
+    expect(embedded.html).toContain(`src="${dataUrl}"`)
+    expect(embedded.html).toContain('src="https://example.com/remote.png"')
+    expect(embedded.html).toContain('src="https://example.com/raw.png"')
+    expect(embedded.html).not.toContain('src="images/pic.png"')
+    expect(embedded.usedAssets).toEqual(['pic.png'])
+    expect(embedded.missingImages).toEqual([])
+    expect(embedded.html).not.toContain('source-start')
+
+    const missing = renderMarkdown(source, { mode: 'embed', assetDataUrls: new Map() })
+    expect(missing.html).not.toContain('src="images/pic.png"')
+    expect(missing.usedAssets).toEqual([])
+    expect(missing.missingImages).toEqual(['pic.png'])
+    expect(missing.html).toContain('src="https://example.com/remote.png"')
+    expect(missing.html).not.toContain('data:image/png;base64,AQID')
+  })
 })

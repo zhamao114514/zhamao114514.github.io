@@ -454,56 +454,93 @@ await page.waitForFunction(() => {
 })
 await waitSaved(page)
 
-// Export dialog and downloads use the title-derived filename and impartial white template.
+// Export dialog: Markdown / HTML / PDF and three local-image modes.
 await page.locator('[data-testid="open-publish"]').click()
 const dialog = page.locator('[data-testid="publish-dialog"]')
 await dialog.waitFor()
 const dialogText = await dialog.innerText()
-assert.ok(dialogText.includes('导出独立文档'))
-assert.ok(dialogText.includes('imported-note.html'))
-assert.equal(await dialog.locator('.notice-ready').count(), 1)
-for (const removed of ['博客', '彩蛋', 'Slug', '摘要', '文章信息', 'publish-snippet', 'card-snippet']) {
+assert.ok(dialogText.includes('导出文档'))
+assert.ok(dialogText.includes('1 张本地图片'))
+for (const format of ['markdown', 'html', 'pdf']) {
+  assert.equal(await dialog.locator(`[data-testid="format-${format}"]`).getAttribute('role'), 'radio')
+}
+for (const mode of ['none', 'embed', 'zip']) {
+  assert.equal(await dialog.locator(`[data-testid="image-mode-${mode}"]`).getAttribute('role'), 'radio')
+}
+assert.equal(await dialog.locator('[data-testid="format-html"]').getAttribute('aria-checked'), 'true')
+assert.equal(await dialog.locator('[data-testid="image-mode-embed"]').getAttribute('aria-checked'), 'true')
+assert.equal((await dialog.locator('[data-testid="export-filename"]').innerText()).trim(), 'imported-note.html')
+assert.ok((await dialog.locator('[data-testid="confirm-export"]').innerText()).includes('导出 HTML 文件'))
+for (const removed of ['博客', '彩蛋', 'Slug', '摘要', '文章信息', 'card-snippet']) {
   assert.ok(!dialogText.includes(removed), `Export dialog still mentions: ${removed}`)
 }
 
-const [htmlDownload] = await Promise.all([
-  page.waitForEvent('download'),
-  page.locator('[data-testid="download-html"]').click(),
-])
-assert.equal(htmlDownload.suggestedFilename(), 'imported-note.html')
-const htmlPath = path.join(artifactDir, 'imported-note.html')
-await htmlDownload.saveAs(htmlPath)
-const exportedHtml = await readFile(htmlPath, 'utf8')
-assert.ok(exportedHtml.startsWith('<!DOCTYPE html>'))
-assert.ok(exportedHtml.includes('<html lang="zh-CN">'))
-assert.ok(exportedHtml.includes('<title>imported-note</title>'))
-assert.ok(exportedHtml.includes('<body class="export-mode">'))
-assert.ok(exportedHtml.includes('<h1 class="plain-title">imported-note</h1>'))
-assert.ok(exportedHtml.includes('<h2>导入内容</h2>'))
-assert.ok(exportedHtml.includes('<strong>原始 Markdown</strong>'))
-assert.ok(exportedHtml.includes('--doc-bg: #ffffff'))
-assert.ok(exportedHtml.includes('background: var(--doc-bg)'))
-assert.ok(exportedHtml.includes('src="./imported-note.assets/img-'))
-for (const forbidden of ['<script', 'onerror', 'javascript:', 'plain-meta', '博客', 'article-card', '背景.jpg', '../index.html', 'assets/posts', '2026-12']) {
-  assert.ok(!exportedHtml.includes(forbidden), `Exported HTML contains removed data: ${forbidden}`)
+const downloadFromDialog = async (filename, timeout = 30000) => {
+  await page.waitForFunction(() => document.querySelector('[data-testid="confirm-export"]')?.disabled === false)
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout }),
+    dialog.locator('[data-testid="confirm-export"]').click(),
+  ])
+  assert.equal(download.suggestedFilename(), filename)
+  return download
 }
-assert.ok(exportedHtml.includes('.task-list-item-checkbox'))
-assert.ok(exportedHtml.includes('--doc-hl-keyword'))
+const base64Png = PNG_PIXEL.toString('base64')
+const inlinePng = `data:image/png;base64,${base64Png}`
 
-const [zipDownload] = await Promise.all([
-  page.waitForEvent('download'),
-  page.locator('[data-testid="download-zip"]').click(),
-])
-assert.equal(zipDownload.suggestedFilename(), 'imported-note.zip')
-const zipPath = path.join(artifactDir, 'imported-note.zip')
+// HTML + embedded Base64 (default when local images exist).
+const htmlEmbedDownload = await downloadFromDialog('imported-note.html')
+const htmlEmbedPath = path.join(artifactDir, 'imported-note-embed.html')
+await htmlEmbedDownload.saveAs(htmlEmbedPath)
+const htmlEmbed = await readFile(htmlEmbedPath, 'utf8')
+assert.ok(htmlEmbed.startsWith('<!DOCTYPE html>'))
+assert.ok(htmlEmbed.includes('<html lang="zh-CN">'))
+assert.ok(htmlEmbed.includes('<title>imported-note</title>'))
+assert.ok(htmlEmbed.includes('<body class="export-mode">'))
+assert.ok(htmlEmbed.includes('<h1 class="plain-title">imported-note</h1>'))
+assert.ok(htmlEmbed.includes('<h2>导入内容</h2>'))
+assert.ok(htmlEmbed.includes('<strong>原始 Markdown</strong>'))
+assert.ok(htmlEmbed.includes('--doc-bg: #ffffff'))
+assert.ok(htmlEmbed.includes(`src="${inlinePng}"`))
+assert.equal((htmlEmbed.match(/<img\b/g) || []).length, 1)
+for (const forbidden of ['<script', 'onerror', 'javascript:', 'plain-meta', '博客', 'article-card', '背景.jpg', '../index.html', 'assets/posts', '2026-12', 'source-start', './imported-note.assets']) {
+  assert.ok(!htmlEmbed.includes(forbidden), `Embedded HTML contains removed data: ${forbidden}`)
+}
+assert.ok(htmlEmbed.includes('.task-list-item-checkbox'))
+assert.ok(htmlEmbed.includes('--doc-hl-keyword'))
+await page.locator('.toast-success').filter({ hasText: 'imported-note.html 已导出' }).waitFor()
+
+// HTML without images: remove the image completely, keep surrounding text.
+await dialog.locator('[data-testid="image-mode-none"]').click()
+assert.equal(await dialog.locator('[data-testid="image-mode-none"]').getAttribute('aria-checked'), 'true')
+assert.equal((await dialog.locator('[data-testid="export-filename"]').innerText()).trim(), 'imported-note.html')
+const htmlNoneDownload = await downloadFromDialog('imported-note.html')
+const htmlNonePath = path.join(artifactDir, 'imported-note-no-images.html')
+await htmlNoneDownload.saveAs(htmlNonePath)
+const htmlNoImages = await readFile(htmlNonePath, 'utf8')
+assert.ok(!htmlNoImages.includes('<img'))
+assert.ok(!htmlNoImages.includes('data:image'))
+assert.ok(!htmlNoImages.includes('images/img-'))
+assert.ok(htmlNoImages.includes('<h2>导入内容</h2>'))
+assert.ok(htmlNoImages.includes('<strong>原始 Markdown</strong>'))
+assert.ok(htmlNoImages.includes('第一项'))
+
+// HTML archive: HTML plus matching .assets folder; references stay relative.
+await dialog.locator('[data-testid="image-mode-zip"]').click()
+assert.equal(await dialog.locator('[data-testid="image-mode-zip"]').getAttribute('aria-checked'), 'true')
+assert.equal((await dialog.locator('[data-testid="export-filename"]').innerText()).trim(), 'imported-note.zip')
+assert.ok((await dialog.locator('[data-testid="confirm-export"]').innerText()).includes('导出 ZIP 压缩包'))
+const zipDownload = await downloadFromDialog('imported-note.zip')
+const zipPath = path.join(artifactDir, 'imported-note-html-package.zip')
 await zipDownload.saveAs(zipPath)
 const zipFiles = unzipSync(new Uint8Array(await readFile(zipPath)))
 const imageEntry = Object.keys(zipFiles).find((name) => name.startsWith('imported-note.assets/img-'))
 assert.ok(imageEntry, 'Expected an image under imported-note.assets/')
 assert.deepEqual(Object.keys(zipFiles).sort(), ['imported-note.html', imageEntry].sort())
 const zippedHtml = strFromU8(zipFiles['imported-note.html'])
-assert.equal(zippedHtml, exportedHtml)
 assert.ok(zippedHtml.includes(`src="./${imageEntry}"`))
+assert.ok(!zippedHtml.includes('data:image/png;base64'))
+assert.ok(zippedHtml.includes('<h2>导入内容</h2>'))
+assert.equal((zippedHtml.match(/<img\b/g) || []).length, 1)
 assert.deepEqual([...zipFiles[imageEntry]], [...PNG_PIXEL])
 
 const viewer = await context.newPage()
@@ -530,8 +567,87 @@ assert.equal(await viewer.locator('script').count(), 0)
 await viewer.screenshot({ path: path.join(artifactDir, 'exported-document.png'), fullPage: true })
 await viewer.close()
 
-// Missing local images block only ZIP and show the plain-text warning.
+// Markdown + embedded Base64.
+await dialog.locator('[data-testid="format-markdown"]').click()
+assert.equal(await dialog.locator('[data-testid="format-markdown"]').getAttribute('aria-checked'), 'true')
+await dialog.locator('[data-testid="image-mode-embed"]').click()
+assert.equal((await dialog.locator('[data-testid="export-filename"]').innerText()).trim(), 'imported-note.md')
+assert.ok((await dialog.locator('[data-testid="confirm-export"]').innerText()).includes('导出 MD 文件'))
+const mdEmbedDownload = await downloadFromDialog('imported-note.md')
+const mdEmbedPath = path.join(artifactDir, 'imported-note-embed.md')
+await mdEmbedDownload.saveAs(mdEmbedPath)
+const mdEmbed = await readFile(mdEmbedPath, 'utf8')
+assert.ok(mdEmbed.includes('## 导入内容'))
+assert.ok(mdEmbed.includes('支持 **原始 Markdown** 导入'))
+assert.ok(mdEmbed.includes(`![pixel](${inlinePng})`))
+assert.ok(!mdEmbed.includes('](images/img-'))
+assert.ok(!mdEmbed.startsWith('---'))
+assert.ok(!mdEmbed.includes('<script'))
+await page.locator('.toast-success').filter({ hasText: 'imported-note.md 已导出，本地图片已用 Base64 内嵌' }).waitFor()
+
+// Markdown without images.
+await dialog.locator('[data-testid="image-mode-none"]').click()
+const mdNoneDownload = await downloadFromDialog('imported-note.md')
+const mdNonePath = path.join(artifactDir, 'imported-note-no-images.md')
+await mdNoneDownload.saveAs(mdNonePath)
+const mdNoImages = await readFile(mdNonePath, 'utf8')
+assert.ok(!mdNoImages.includes('!['))
+assert.ok(!mdNoImages.includes('pixel'))
+assert.ok(!mdNoImages.includes('data:image'))
+assert.ok(!mdNoImages.includes('images/img-'))
+assert.ok(mdNoImages.includes('## 导入内容'))
+assert.ok(mdNoImages.includes('- 第一项'))
+
+// Markdown archive: .md plus images/ directory preserving relative references.
+await dialog.locator('[data-testid="image-mode-zip"]').click()
+assert.equal((await dialog.locator('[data-testid="export-filename"]').innerText()).trim(), 'imported-note.zip')
+const mdZipDownload = await downloadFromDialog('imported-note.zip')
+const mdZipPath = path.join(artifactDir, 'imported-note-md-package.zip')
+await mdZipDownload.saveAs(mdZipPath)
+const mdZipFiles = unzipSync(new Uint8Array(await readFile(mdZipPath)))
+const mdImageEntry = Object.keys(mdZipFiles).find((name) => name.startsWith('images/img-'))
+assert.ok(mdImageEntry, 'Expected an image under images/ in Markdown archive')
+assert.deepEqual(Object.keys(mdZipFiles).sort(), ['imported-note.md', mdImageEntry].sort())
+const mdZipped = strFromU8(mdZipFiles['imported-note.md'])
+assert.ok(mdZipped.includes(`![pixel](${mdImageEntry})`))
+assert.deepEqual([...mdZipFiles[mdImageEntry]], [...PNG_PIXEL])
+assert.ok(!mdZipped.includes('data:image/png;base64'))
+assert.ok(!mdZipped.includes('images/pixel.png'))
+
+// PDF: generated locally from the clean standalone layout; A4 pages download.
+// Add enough paragraphs to span multiple PDF pages before reopening the dialog.
 await page.locator('[data-testid="close-publish"]').click()
+await page.locator('.cm-content').click()
+await page.keyboard.press('Control+End')
+const pdfParagraphs = Array.from(
+  { length: 90 },
+  (_, index) => `\n\nPDF 段落 ${index + 1}：验证白底 A4 自动分页、中文排版以及图片随文档一起写入 PDF。`,
+).join('')
+await page.keyboard.insertText(pdfParagraphs)
+await previewFrame().locator('p').filter({ hasText: 'PDF 段落 90' }).waitFor()
+await waitSaved(page)
+await page.locator('[data-testid="open-publish"]').click()
+await dialog.waitFor()
+await dialog.locator('[data-testid="format-pdf"]').click()
+assert.equal(await dialog.locator('[data-testid="format-pdf"]').getAttribute('aria-checked'), 'true')
+assert.equal(await dialog.locator('[data-testid="image-mode-none"]').count(), 0)
+assert.equal(await dialog.locator('[data-testid="image-mode-embed"]').count(), 0)
+assert.equal((await dialog.locator('[data-testid="export-filename"]').innerText()).trim(), 'imported-note.pdf')
+assert.ok((await dialog.locator('[data-testid="confirm-export"]').innerText()).includes('导出 PDF 文件'))
+const pdfDownload = await downloadFromDialog('imported-note.pdf', 30000)
+const pdfPath = path.join(artifactDir, 'imported-note.pdf')
+await pdfDownload.saveAs(pdfPath)
+const pdfBytes = await readFile(pdfPath)
+assert.equal(pdfBytes.subarray(0, 5).toString('ascii'), '%PDF-')
+assert.ok(pdfBytes.length > 5000, `PDF is unexpectedly small: ${pdfBytes.length}`)
+const pdfText = pdfBytes.toString('latin1')
+const pdfPageCount = (pdfText.match(/\/Type\s*\/Page\b/g) || []).length
+assert.ok(pdfPageCount >= 2, `Expected a multi-page PDF, got ${pdfPageCount} pages`)
+assert.ok(pdfText.includes('/Image'))
+await page.screenshot({ path: path.join(artifactDir, 'desktop-export-pdf.png') })
+await page.locator('[data-testid="close-publish"]').click()
+
+// Missing local images: no-image/PDF remain possible; Base64/ZIP require the image.
 await page.locator('.cm-content').click()
 await page.keyboard.press('Control+End')
 await page.keyboard.insertText('\n\n![不存在的图](images/absent.png)\n')
@@ -542,8 +658,17 @@ await dialog.waitFor()
 const warning = dialog.locator('.notice-warning')
 await warning.waitFor()
 assert.ok((await warning.innerText()).includes('absent.png'))
-assert.equal(await dialog.locator('[data-testid="download-zip"]').isDisabled(), true)
-assert.equal(await dialog.locator('[data-testid="download-html"]').isEnabled(), true)
+assert.equal(await dialog.locator('[data-testid="format-html"]').getAttribute('aria-checked'), 'true')
+assert.equal(await dialog.locator('[data-testid="image-mode-embed"]').getAttribute('aria-checked'), 'true')
+assert.equal(await dialog.locator('[data-testid="confirm-export"]').isDisabled(), true)
+await dialog.locator('[data-testid="image-mode-none"]').click()
+assert.equal(await dialog.locator('[data-testid="confirm-export"]').isEnabled(), true)
+await dialog.locator('[data-testid="format-pdf"]').click()
+assert.equal(await dialog.locator('[data-testid="confirm-export"]').isEnabled(), true)
+await dialog.locator('[data-testid="format-markdown"]').click()
+await dialog.locator('[data-testid="image-mode-zip"]').click()
+assert.equal(await dialog.locator('[data-testid="confirm-export"]').isDisabled(), true)
+await page.screenshot({ path: path.join(artifactDir, 'desktop-export-dialog.png') })
 await page.locator('[data-testid="close-publish"]').click()
 
 // Toolbox integration: searchable entry opens the independent editor and only returns to toolbox.
@@ -716,7 +841,7 @@ await mobile.screenshot({ path: path.join(artifactDir, 'mobile-preview.png'), fu
 await mobile.locator('[data-testid="open-publish"]').click()
 const mobileDialog = mobile.locator('[data-testid="publish-dialog"]')
 await mobileDialog.waitFor()
-assert.ok((await mobileDialog.innerText()).includes('导出独立文档'))
+assert.ok((await mobileDialog.innerText()).includes('导出文档'))
 assert.ok((await mobileDialog.innerText()).includes('mobile-note.html'))
 await mobile.waitForTimeout(350)
 const box = await mobileDialog.boundingBox()
